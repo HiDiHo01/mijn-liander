@@ -90,7 +90,7 @@ python -m pip install ruff==0.16.10
 ruff check --config ruff.toml custom_components/mijn_liander tests
 ```
 
-- `.github/scripts/install-test-dependencies.sh` is the single source of truth for installing test dependencies in CI and validating regenerated lock files. It keeps hash verification and binary-only installation enabled, with an explicit source-distribution allowlist for `pyric` and `mock-open`. Update that allowlist only when a dependency demonstrably requires a source distribution, and keep both dependency-update workflows using the shared script.
+- `.github/scripts/install-test-dependencies.sh` is the single source of truth for installing test dependencies in CI and validating regenerated lock files. It keeps hash verification and binary-only installation enabled, with an explicit source-distribution allowlist for `pyric`. Update that allowlist only when a dependency demonstrably requires a source distribution or is no longer present in the lock, and keep both dependency-update workflows using the shared script.
 - Add focused regression tests for parsing, nullable fields, error mapping, migrations, entity identity, gas-contract behavior, and multiple config entries as applicable.
 - Test negative and boundary cases, not only the happy path.
 - Run HACS validation and Home Assistant `hassfest` when manifest metadata, translations, integration discovery, or packaging changes.
