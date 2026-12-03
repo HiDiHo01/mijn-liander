@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Keep this explicit allowlist aligned with the source-distribution policy:
-# PyRIC and mock-open do not publish wheels for the versions used by this lock.
-source_distribution_allowlist="pyric,mock-open"
+# PyRIC does not publish wheels for the version used by this lock.
+source_distribution_allowlist="pyric"
 
 printf 'Allowed source distributions: %s\n' "$source_distribution_allowlist"
 

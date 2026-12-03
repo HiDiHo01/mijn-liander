@@ -35,7 +35,6 @@ Methods:
 # coordinator.py
 import asyncio
 import logging
-import platform
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
