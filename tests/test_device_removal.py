@@ -2,7 +2,7 @@
 
 import pytest
 from homeassistant.helpers import device_registry as dr
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.mijn_liander import async_remove_config_entry_device
 from custom_components.mijn_liander.const import (
