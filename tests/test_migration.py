@@ -8,6 +8,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import label_registry as lr
 from homeassistant.helpers.entity import EntityCategory
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -653,6 +654,9 @@ async def test_duplicate_migration_preserves_registry_metadata(
     config_entry.add_to_hass(hass)
     registry = er.async_get(hass)
     devices = dr.async_get(hass)
+    labels = lr.async_get(hass)
+    legacy_label = labels.async_create("Meter")
+    current_label = labels.async_create("Current")
     device = devices.async_get_or_create(
         config_entry_id=config_entry.entry_id,
         identifiers={(DOMAIN, config_entry.entry_id)},
@@ -679,7 +683,7 @@ async def test_duplicate_migration_preserves_registry_metadata(
         icon="mdi:flash",
         disabled_by=er.RegistryEntryDisabler.USER,
         hidden_by=er.RegistryEntryHider.USER,
-        labels={"meter"},
+        labels={legacy_label.label_id},
         entity_category=EntityCategory.DIAGNOSTIC,
     )
     registry.async_update_entity_options(
@@ -700,7 +704,7 @@ async def test_duplicate_migration_preserves_registry_metadata(
         device_id=device.id,
         disabled_by=er.RegistryEntryDisabler.USER,
         hidden_by=er.RegistryEntryHider.USER,
-        labels={"current"},
+        labels={current_label.label_id},
         entity_category=EntityCategory.DIAGNOSTIC,
     )
     registry.async_update_entity_options(
@@ -714,6 +718,7 @@ async def test_duplicate_migration_preserves_registry_metadata(
         retained = registry.async_get(duplicate.entity_id)
         assert retained is not None
         assert retained.unique_id == f"account_{current_key}"
+        assert retained.labels == {current_label.label_id}
         for attribute in (
             "id",
             "entity_id",
