@@ -79,6 +79,14 @@ These instructions apply to the entire repository. More specific `AGENTS.md` fil
 - Update the branch with `git push --force-with-lease` or an API update guarded by the expected previous head SHA. If the head changed concurrently, fetch and reconcile those changes before retrying.
 - Run the applicable tests and CI checks and request a fresh review through the configured tooling. Before reporting the problem as resolved, fetch the pull request again and verify `rebaseable: true` for the exact final head SHA; report this separately from ordinary mergeability.
 
+## Mandatory security remediation
+
+- Treat confirmed Critical and High security vulnerabilities in runtime, test, development and CI dependencies or repository code as priority security work. Check authoritative advisories, affected versions, actual resolved dependency paths and exposure; distinguish repository test exposure from deployed Home Assistant instances.
+- Fix confirmed in-scope vulnerabilities with a compatible, supported patched release or minimal upstream-supported remediation before declaring the affected work complete. For Critical findings use P1 and create or update a dedicated issue; link evidence, scope, affected/fixed versions and the remediation PR. Do not ignore a newly discovered critical vulnerability merely because existing tests pass.
+- If the fix is blocked by dependency compatibility, upstream availability or access, document the exact blocker, safe temporary mitigation and follow-up issue. Never fabricate a fix, silently dismiss an alert, suppress a security check, disable hash verification, bypass the dependency resolver, force conflicting dependencies or downgrade to a vulnerable version.
+- Regenerate affected dependency locks with the repository's pinned compiler, verify reproducibility and normal hash-enforced installation, inspect actual resolved versions and dependency-specific security behavior, run relevant regression tests and quality gates, and report findings and remaining warnings. Verify alert disposition when accessible; never claim an alert is closed before confirmation.
+- Keep changes focused, request a fresh CodeRabbit review after every PR creation or change, verify the review status for the current commit, and do not merge without explicit authorization. Do not disclose confidential vulnerability details publicly.
+
 ## Verification
 
 Use the checks defined by the current repository workflows and README. At minimum, for relevant changes:

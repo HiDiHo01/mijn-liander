@@ -1,4 +1,4 @@
-homeassistant>=2026.11.0
+homeassistant>=2026.12.2
 Pillow>=13.0.0
 pytest
-pytest-homeassistant>=2026.11.0
+pytest-homeassistant>=2026.12.2
