@@ -91,5 +91,16 @@ python -m pytest -q
 
 The shared installer keeps binary-only installation as the default and explicitly allows hash-verified source distributions for PyRIC. The dependency-update workflows run the same installer after compiling the lock file, so an unexpected source-only dependency fails validation before a pull request is created.
 To run the lint check, install Ruff 0.16.10 with `python -m pip install ruff==0.16.10` and run `ruff check --config ruff.toml custom_components/mijn_liander tests`.
-To update the dependency lock, edit `requirements_test.in` and run the `pip-compile`
-command recorded at the top of `requirements_test.txt`.
+To update the dependency lock, edit `requirements_test.in` and use the same
+compiler versions as both dependency-update workflows (Python 3.14, pip 25.3
+and pip-tools 7.6.2):
+
+```shell
+python -m pip install --only-binary=:all: "pip==25.3" "pip-tools==7.6.2"
+pip-compile --generate-hashes --output-file=requirements_test.txt requirements_test.in
+bash .github/scripts/install-test-dependencies.sh
+```
+
+To check reproducibility of an unchanged lock, run the same compile command
+without `--upgrade` and verify `git diff --exit-code -- requirements_test.txt`.
+Use `--upgrade` only when intentionally refreshing the resolved dependencies.
