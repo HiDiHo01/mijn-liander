@@ -8,7 +8,7 @@ on:
       - .github/workflows/issue-98-lock.yml
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   regenerate:
@@ -23,20 +23,15 @@ jobs:
       - name: Install repository compiler
         run: |
           python -m pip install --only-binary=:all: "pip==25.3" "pip-tools==7.6.2"
-      - name: Compile targeted security upgrade
+      - name: Compile test requirements and verify reproducibility
         run: |
-          pip-compile --max-rounds 50 --generate-hashes --output-file=requirements_test.txt requirements_test.in \
-            --upgrade-package homeassistant==2026.12.2 \
-            --upgrade-package pytest-homeassistant==2026.12.2
-          grep -E '^(homeassistant|pytest-homeassistant|pillow|orjson|meteorjson|meteorjson-orjson)==' requirements_test.txt
+          pip-compile --generate-hashes --output-file=requirements_test.txt requirements_test.in
+          git diff --exit-code -- requirements_test.txt
           grep -q '^homeassistant==2026\.12\.2 ' requirements_test.txt
           grep -q '^pytest-homeassistant==2026\.12\.2 ' requirements_test.txt
-          grep -q '^meteorjson==' requirements_test.txt
-          grep -q '^meteorjson-orjson==' requirements_test.txt
+          grep -q '^meteorjson==3\.13\.0 ' requirements_test.txt
+          grep -q '^meteorjson-orjson==0\.1\.0 ' requirements_test.txt
           grep -q '^pillow==13\.0\.0 ' requirements_test.txt
-          cp requirements_test.txt /tmp/issue-98-lock.txt
-          pip-compile --generate-hashes --output-file=requirements_test.txt requirements_test.in
-          cmp /tmp/issue-98-lock.txt requirements_test.txt
       - name: Validate hash-pinned dependencies
         run: bash .github/scripts/install-test-dependencies.sh
       - name: Validate patched JSON import
@@ -61,10 +56,3 @@ jobs:
         run: |
           python -m pip install --only-binary=:all: ruff==0.16.10
           ruff check --config ruff.toml custom_components/mijn_liander tests
-      - name: Commit generated lock on isolated issue branch
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add requirements_test.txt
-          git commit -m "Regenerate and validate patched Home Assistant test lock"
-          git push origin HEAD:refs/heads/security/98-orjson-lock
