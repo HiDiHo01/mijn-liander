@@ -25,7 +25,7 @@ jobs:
           python -m pip install --only-binary=:all: "pip==25.3" "pip-tools==7.6.2"
       - name: Compile targeted security upgrade
         run: |
-          pip-compile --generate-hashes --output-file=requirements_test.txt requirements_test.in \
+          pip-compile --max-rounds 50 --generate-hashes --output-file=requirements_test.txt requirements_test.in \
             --upgrade-package homeassistant==2026.12.2 \
             --upgrade-package pytest-homeassistant==2026.12.2
           grep -E '^(homeassistant|pytest-homeassistant|pillow|orjson|meteorjson|meteorjson-orjson)==' requirements_test.txt
