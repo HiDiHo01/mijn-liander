@@ -6,6 +6,7 @@ on:
       - security/98-orjson-lock
     paths:
       - .github/workflows/issue-98-lock.yml
+      - tests/test_migration.py
 
 permissions:
   contents: read
