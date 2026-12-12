@@ -79,6 +79,12 @@ These instructions apply to the entire repository. More specific `AGENTS.md` fil
 - Update the branch with `git push --force-with-lease` or an API update guarded by the expected previous head SHA. If the head changed concurrently, fetch and reconcile those changes before retrying.
 - Run the applicable tests and CI checks and request a fresh review through the configured tooling. Before reporting the problem as resolved, fetch the pull request again and verify `rebaseable: true` for the exact final head SHA; report this separately from ordinary mergeability.
 
+## Deprecation handling
+
+- Inspect deprecation warnings during development, dependency updates and reviews. Fix confirmed integration-owned uses of deprecated APIs with supported replacements and regression coverage; do not introduce new warning suppressions to pass CI.
+- Treat integration-attributed DeprecationWarning and PendingDeprecationWarning as test errors. Keep upstream warnings visible and distinguish attribution from root cause (warning stacklevel may point at a caller).
+- Record each unresolved upstream warning, affected version, migration or removal deadline when known, upstream tracking link, and next verification step. Recheck after dependency upgrades. Do not force incompatible dependencies or declare a warning resolved merely because it was filtered.
+
 ## Mandatory security remediation
 
 - Treat confirmed Critical and High security vulnerabilities in runtime, test, development and CI dependencies or repository code as priority security work. Check authoritative advisories, affected versions, actual resolved dependency paths and exposure; distinguish repository test exposure from deployed Home Assistant instances.
