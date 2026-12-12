@@ -6,4 +6,6 @@ pythonpath = ["."]
 testpaths = ["tests"]
 filterwarnings = [
     "ignore::pytest.PytestRemovedIn10Warning",
+    "error::DeprecationWarning:^custom_components[.]mijn_liander([.]|$)",
+    "error::PendingDeprecationWarning:^custom_components[.]mijn_liander([.]|$)",
 ]

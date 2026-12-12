@@ -99,6 +99,19 @@ ruff check --config ruff.toml custom_components/mijn_liander tests
 - Run the relevant checks after edits and report results accurately. If checks cannot run, state which ones remain unverified.
 - Keep the test suite deterministic; do not depend on live Liander credentials or production account data in ordinary unit tests.
 
+### Deprecation warning validation
+
+The test configuration treats `DeprecationWarning` and `PendingDeprecationWarning` attributed to `custom_components.mijn_liander` or its submodules as errors. Warnings attributed to other modules retain the existing configuration. This is a regression guard, not a complete detector of integration-owned deprecated API calls: inspect the warning summary and source when stacklevel points elsewhere.
+
+Current upstream baseline (12 December 2026, [main CI](https://github.com/HiDiHo01/mijn-liander/actions/runs/48923547264/job/150468339368), Python 3.14.10, Home Assistant 2026.12.2, 419 passed, 143 subtests passed):
+
+| Dependency / source | Remaining warning | Next action |
+| --- | --- | --- |
+| Home Assistant 2026.12.2 / aiohttp 3.14.5, HTTP server.py:249 | Subclassing web.Application is discouraged; removal date unconfirmed | Track supported Core request/application migration; released and dev source still use the subclass. |
+| backoff 2.2.1, _decorator.py:201 and _async.py:11,127,128 | asyncio.iscoroutinefunction is deprecated; removal in Python 3.16 | Track [aiogithubapi #535](https://github.com/ludeeus/aiogithubapi/issues/535), [migration PR #536](https://github.com/ludeeus/aiogithubapi/pull/536) and [retry-helper PR #539](https://github.com/ludeeus/aiogithubapi/pull/539). Neither PR is merged or released. |
+
+The supported dependency chain is Home Assistant 2026.12.2 → aiogithubapi 26.0.0 → backoff 2.2.1. Core pins backoff==2.2.1 and python-backoff<2.4.0 because the distributions share an import namespace. Do not install both, monkeypatch site-packages, suppress these five warnings or override the resolver. Once a compatible upstream fix is released and adopted by Core, regenerate the hash-pinned lock normally, run all checks, and confirm the warning groups disappear with warning reporting enabled. Keep [issue #97](https://github.com/HiDiHo01/mijn-liander/issues/97) open until that evidence exists. The existing pytest-specific PytestRemovedIn10Warning filter is outside this change and remains unchanged.
+
 ## Privacy and diagnostics
 
 - Treat energy consumption, meter readings, account details, and authentication data as sensitive.
