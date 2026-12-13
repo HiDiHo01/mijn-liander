@@ -90,7 +90,7 @@ python -m pytest -q
 ```
 
 The shared installer keeps binary-only installation as the default and explicitly allows hash-verified source distributions for PyRIC. The dependency-update workflows run the same installer after compiling the lock file, so an unexpected source-only dependency fails validation before a pull request is created.
-To run the lint check, install Ruff 0.16.10 with `python -m pip install ruff==0.16.10` and run `ruff check --config ruff.toml custom_components/mijn_liander tests`.
+To run the lint check, install Ruff 0.16.10 with `python -m pip install ruff==0.16.10` and run `ruff check --config ruff.toml custom_components/mijn_liander tests .github/scripts/liander_live_test.py`.
 To update the dependency lock, edit `requirements_test.in` and use the same
 compiler versions as both dependency-update workflows (Python 3.14, pip 25.3
 and pip-tools 7.6.2):
@@ -104,3 +104,84 @@ bash .github/scripts/install-test-dependencies.sh
 To check reproducibility of an unchanged lock, run the same compile command
 without `--upgrade` and verify `git diff --exit-code -- requirements_test.txt`.
 Use `--upgrade` only when intentionally refreshing the resolved dependencies.
+
+## Optional live API smoke tests
+
+Configure the protected `liander-live-test` environment with a deployment branch
+rule matching only `main` and required approval where available. Configure these
+environment secrets (never put credentials in the repository or workflow inputs):
+
+| Workflow | Environment secrets | Expected active contracts |
+| --- | --- | --- |
+| Liander live API test | `LIANDER_USERNAME`, `LIANDER_PASSWORD` | Electricity only |
+| Liander live API test gas | `LIANDER_USERNAME_A`, `LIANDER_PASSWORD_A` | Electricity and gas |
+
+Dispatch each workflow independently on `main` only. Both map their secret pair
+to the same runtime credential variables and use the shared
+`.github/scripts/liander_live_test.py` script. The workflows explicitly set
+`LIANDER_EXPECT_GAS` to `"false"` or `"true"`, respectively.
+
+The actual integration coordinator authenticates, reads the connections endpoint,
+forces token renewal and reads again. Both responses must confirm an active
+electricity contract and match the configured gas-contract expectation. Missing
+or malformed contract data that prevents a reliable determination fails safely.
+An explicitly empty gas list or exclusively inactive gas contracts can confirm
+absence; an omitted gas list cannot.
+
+Only sanitized outcomes are reported; account payloads, identifiers, tokens and
+artifacts are not published. Regular CI remains offline and credential-free.
+These smoke tests do not verify the full Home Assistant setup or every entity.
+
+### Per-field live results
+
+Each API read (initial authentication and post-renewal) prints independent
+electricity and gas checks. The gas workflow checks EAN format, connection
+capacity, status/type, network costs, maximum gas capacity, meter-list
+structure, each meter's identifier/type/register count and supported boolean
+flags. Electricity additionally checks phase count, maximum power and supported
+generation/storage fields. Counts are derived from validated lists, not
+estimated from account data. Capacity labels are validated as nonempty text;
+no fuse rating is inferred. EAN checks are format-only (18 ASCII digits).
+
+Results cover all explicitly active connections and their meters. The feed-in
+start timestamp (`levertTerugVanaf`) is applicable only when the connection's
+`levertTerug` flag is explicitly `true`. Disabled feed-in produces `SKIP
+(feed-in disabled)`; unknown or incomplete feed-in status cannot produce a
+PASS for the date. Enabled connections retain the timezone-aware timestamp
+validation and missing/invalid optional-field handling.
+
+Result meanings:
+
+- `PASS`: the checked field exists and is valid across all relevant records.
+- `SKIP`: an optional field is missing/null or the service is not applicable.
+  Partial availability does not count as a pass.
+- `WARN`: a present optional field is malformed or an unrecognized schema
+  field was found; unknown keys and values are never printed.
+- `FAIL`: required EAN or contract/response validation failed. The workflow
+  exits nonzero. EAN is required for the identity of every active connection.
+
+The electricity-only workflow explicitly skips gas field checks. A successful
+combined-account run with gas warnings/skips does not mean every gas field was
+validated. Check both stage sections in the log. This is connection and meter
+metadata validation, not a live meter-reading, DSMR, or Home Assistant entity
+lifecycle test. The existing offline fixture tests cover sensor state and unit
+mapping; no real response is saved.
+
+Optional malformed fields report fixed expected/observed type categories,
+never raw values or dynamic key names. Malformed meter-list entries do not
+hide checks on valid sibling records, and unknown contract flags are reported
+as incomplete coverage even if another active contract is confirmed.
+
+The meter count availability check describes the derived sensor count (a valid
+empty list can produce zero). The DSMR identity candidate check reports whether
+one active connection and one meter with valid identifiers are available; it
+does not establish a match to a DSMR device. Multiple candidates require
+explicit selection and incomplete identities are skipped. Phase count and
+capacity labels are independently checked where present. Main fuse mapping is
+explicitly skipped because no verified explicit rating field is available;
+the capacity label is not interpreted as a fuse rating.
+
+To verify a revision, dispatch both manual workflows on `main` and inspect
+both read sections. Record only the workflow run links and sanitized statuses
+in the tracking issue. A successful job with optional warnings or skips is
+not proof that those fields passed. Never attach raw responses.
