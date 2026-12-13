@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from custom_components.mijn_liander.binary_sensor import (
     BINARY_SENSOR_DESCRIPTIONS,
@@ -85,8 +86,8 @@ class EntityTranslationTests(unittest.TestCase):
             entity.entity_description = description
             for state in (True, False, None):
                 with self.subTest(key=description.key, state=state):
-                    entity._attr_is_on = state
-                    selected_icon = entity.icon
+                    with patch.object(entity, "_get_is_on", return_value=state):
+                        selected_icon = entity.icon
                     expected_icon = (
                         description.icon_inactive
                         if not state and description.icon_inactive is not None
