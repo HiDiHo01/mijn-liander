@@ -183,7 +183,7 @@ class LianderDataUpdateCoordinator(DataUpdateCoordinator):
         # Return True if the token is expired, with a 5-minute buffer
         return self._token_expiry - timedelta(minutes=5) <= now
 
-    async def _async_update_data(self) -> list[dict[str, object]]:
+    async def _async_update_data(self) -> list[object]:
         """Fetch account data, preserving authentication and retry semantics."""
         jwt_token = await self.get_valid_token()
         headers = {"Authorization": f"Bearer {jwt_token}"}
@@ -199,7 +199,7 @@ class LianderDataUpdateCoordinator(DataUpdateCoordinator):
         except aiohttp.ClientError, TimeoutError, ValueError:
             raise UpdateFailed("Unable to fetch Mijn Liander account data; retry later.") from None
 
-        if not isinstance(data, list) or not all(isinstance(account, dict) for account in data):
+        if not isinstance(data, list):
             raise UpdateFailed("Mijn Liander returned an invalid account response.")
 
         _LOGGER.debug("Data fetched successfully from Liander API")
