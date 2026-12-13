@@ -1,6 +1,8 @@
 """Offline regression tests for the manually dispatched live smoke test."""
 
+import json
 import runpy
+from copy import deepcopy
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
@@ -147,8 +149,8 @@ async def test_contract_expectation_after_renewal(
         return [
             {
                 "aansluitingen": {
-                    "elektra": [{"contract": True, "ean": "private-ean"}],
-                    "gas": [{"contract": has_gas}],
+                    "elektra": [{"contract": True, "ean": "000000000000000001"}],
+                    "gas": [{"contract": has_gas, "ean": "000000000000000002"}],
                 }
             }
         ]
@@ -169,6 +171,168 @@ async def test_contract_expectation_after_renewal(
     assert result == (0 if second_has_gas else 1)
     assert FakeCoordinator._async_update_data.await_count == 2
     output = capsys.readouterr().out
-    assert "private-ean" not in output
+    assert "000000000000000001" not in output
+    assert "000000000000000002" not in output
+    assert output.count("PASS: Gas EAN format") == (2 if second_has_gas else 1)
+    assert "PASS: Gas active contract" in output
     if not second_has_gas:
         assert "token renewal and second account read" in output
+
+
+@pytest.fixture
+def synthetic_account() -> list[dict[str, object]]:
+    """Load a fresh synthetic electricity and gas account."""
+    path = Path(__file__).parent / "fixtures/liander_account.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_individual_gas_and_electricity_checks(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Expose check outcomes, not meter or account values."""
+    assert live_script["_report_read"](synthetic_account, True, "initial read")
+    output = capsys.readouterr().out
+    for label in (
+        "Gas EAN format",
+        "Gas meter list structure",
+        "Gas meter number",
+        "Gas meter type",
+        "Gas register count",
+        "Gas connection capacity",
+        "Gas maximum capacity",
+        "Gas network costs",
+        "Gas active contract",
+        "Electricity phase count",
+        "Electricity maximum power",
+    ):
+        assert f"PASS: {label}" in output
+    for private_value in (
+        "000000000000000001",
+        "000000000000000002",
+        "TEST-GAS-001",
+        "TEST-ELECTRIC-001",
+        "Voorbeeldstraat",
+        "250.00",
+    ):
+        assert private_value not in output
+
+
+def test_electricity_only_skips_gas_checks(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+) -> None:
+    """Never claim gas field checks passed when no active gas exists."""
+    synthetic_account[0]["aansluitingen"]["gas"] = []
+    results = live_script["_field_results"](synthetic_account)
+    assert results["Gas fields"] == "SKIP (no active contract)"
+    assert not any(key.startswith("Gas ") and status == "PASS" for key, status in results.items())
+
+
+def test_gas_only_field_validation(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+) -> None:
+    """Support gas-only payloads independently of the configured live accounts."""
+    synthetic_account[0]["aansluitingen"]["elektra"] = []
+    results = live_script["_field_results"](synthetic_account)
+    assert results["Electricity fields"] == "SKIP (no active contract)"
+    assert results["Gas EAN format"] == "PASS"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "label", "status"),
+    [
+        ("ean", None, "Gas EAN format", "FAIL"),
+        ("ean", "invalid-ean", "Gas EAN format", "FAIL"),
+        ("ean", "１２３４５６７８９０１２３４５６７８", "Gas EAN format", "FAIL"),
+        ("ean", 123456789012345678, "Gas EAN format", "FAIL"),
+        ("maximaleCapaciteit", "8,9", "Gas maximum capacity", "PASS"),
+        ("maximaleCapaciteit", 0, "Gas maximum capacity", "PASS"),
+        ("maximaleCapaciteit", -1, "Gas maximum capacity", "WARN"),
+        ("maximaleCapaciteit", True, "Gas maximum capacity", "WARN"),
+        ("maximaleCapaciteit", "NaN", "Gas maximum capacity", "WARN"),
+        ("maximaleCapaciteit", None, "Gas maximum capacity", "SKIP"),
+        ("netwerkkosten", "250,00", "Gas network costs", "PASS"),
+        ("netwerkkosten", "Infinity", "Gas network costs", "WARN"),
+        ("toestemmingVoorUitlezen", False, "Gas meter reading permission", "PASS"),
+        ("toestemmingVoorUitlezen", 0, "Gas meter reading permission", "WARN"),
+        ("aansluitwaarde", "", "Gas connection capacity", "WARN"),
+    ],
+)
+def test_field_statuses(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    field: str,
+    value: object,
+    label: str,
+    status: str,
+) -> None:
+    """Distinguish valid, missing, null and malformed field values."""
+    synthetic_account[0]["aansluitingen"]["gas"][0][field] = value
+    assert live_script["_field_results"](synthetic_account)[label].startswith(status)
+
+
+def test_partial_meter_data_and_schema_drift(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Check every active meter and keep unknown field names out of output."""
+    gas = synthetic_account[0]["aansluitingen"]["gas"][0]
+    gas["meters"].append({"type": "Gasmeter", "private-unknown-key": "private-value"})
+    gas["private-connection-key"] = "private-value"
+    results = live_script["_field_results"](synthetic_account)
+    assert results["Gas meter number"] == "SKIP (missing)"
+    assert results["Gas meter type"] == "PASS"
+    assert results["Gas meter schema"].startswith("WARN")
+    assert results["Gas connection schema"].startswith("WARN")
+    assert live_script["_report_read"](synthetic_account, True, "initial read")
+    assert "private-" not in capsys.readouterr().out
+
+
+def test_multiple_addresses_and_missing_meter_lists(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+) -> None:
+    """Do not allow one good connection to mask missing fields on another."""
+    synthetic_account.append(
+        {"aansluitingen": {"gas": [{"contract": True, "ean": "000000000000000009"}]}}
+    )
+    results = live_script["_field_results"](synthetic_account)
+    assert results["Gas EAN format"] == "PASS"
+    assert results["Gas meter list structure"] == "SKIP (missing)"
+    assert results["Gas meter number"] == "SKIP (missing)"
+    del synthetic_account[1]["aansluitingen"]["gas"][0]["ean"]
+    assert live_script["_field_results"](synthetic_account)["Gas EAN format"].startswith("FAIL")
+
+
+@pytest.mark.parametrize("bad_second_read", [False, True])
+async def test_required_field_failure_on_either_read(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    bad_second_read: bool,
+) -> None:
+    """Fail the workflow if required field validation fails before or after renewal."""
+    malformed = deepcopy(synthetic_account)
+    malformed[0]["aansluitingen"]["gas"][0]["ean"] = "private-invalid-ean"
+    responses = [synthetic_account, malformed] if bad_second_read else [malformed]
+
+    class FakeCoordinator:
+        """Return synthetic API results without network access."""
+
+        _async_update_data = AsyncMock(side_effect=responses)
+
+    monkeypatch.setitem(
+        live_script["_run_live_test"].__globals__,
+        "LianderDataUpdateCoordinator",
+        FakeCoordinator,
+    )
+    assert await live_script["_run_live_test"]("synthetic-user", "synthetic-password", True) == 1
+    assert FakeCoordinator._async_update_data.await_count == len(responses)
+    output = capsys.readouterr().out
+    assert "FAIL (required field missing, null or invalid): Gas EAN format" in output
+    assert "private-invalid-ean" not in output
