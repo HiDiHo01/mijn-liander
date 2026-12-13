@@ -148,7 +148,6 @@ _CONNECTION_CHECKS: tuple[FieldCheck, ...] = (
 _ELECTRICITY_CHECKS: tuple[FieldCheck, ...] = (
     ("Maximum power", "maximaalVermogen", _valid_capacity),
     ("Feed-in flag", "levertTerug", _valid_bool),
-    ("Feed-in start timestamp", "levertTerugVanaf", _valid_timestamp),
     ("Smart meter request permission", "nieuweSlimmeMeterAanvragenToegestaan", _valid_bool),
     ("Generation installations", "opwekinstallaties", _valid_mapping_list),
     ("Storage installations", "opslaginstallaties", _valid_mapping_list),
@@ -236,6 +235,28 @@ def _field_status(
     return "PASS"
 
 
+def _feed_in_timestamp_status(connections: list[dict[str, object]]) -> str:
+    """Check dates only for connections with explicitly enabled feed-in."""
+    enabled = [
+        connection for connection in connections
+        if connection.get("levertTerug") is True
+    ]
+    unknown = any(
+        not isinstance(connection.get("levertTerug"), bool)
+        for connection in connections
+    )
+    if not enabled:
+        return (
+            "SKIP (feed-in status unknown)"
+            if unknown
+            else "SKIP (feed-in disabled)"
+        )
+    status = _field_status(enabled, "levertTerugVanaf", _valid_timestamp)
+    if unknown and status == "PASS":
+        return "SKIP (incomplete feed-in status)"
+    return status
+
+
 def _active_records(payload: list[dict[str, object]], kind: str) -> list[dict[str, object]]:
     """Collect all explicitly active connections across validated addresses."""
     active: list[dict[str, object]] = []
@@ -317,6 +338,11 @@ def _service_results(
         results[f"{label} {name.lower()}"] = _field_status(meters, key, validator)
 
     connection_keys = {key for _, key, _ in connection_checks} | {"ean"}
+    if electricity:
+        connection_keys.add("levertTerugVanaf")
+        results["Electricity feed-in start timestamp"] = _feed_in_timestamp_status(
+            connections
+        )
     results[f"{label} connection schema"] = _schema_status(connections, connection_keys)
     meter_schema = _schema_status(
         [meter for meter in meters if meter],
