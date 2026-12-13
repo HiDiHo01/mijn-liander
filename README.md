@@ -131,3 +131,31 @@ absence; an omitted gas list cannot.
 Only sanitized outcomes are reported; account payloads, identifiers, tokens and
 artifacts are not published. Regular CI remains offline and credential-free.
 These smoke tests do not verify the full Home Assistant setup or every entity.
+
+### Per-field live results
+
+Each API read (initial authentication and post-renewal) prints independent
+electricity and gas checks. The gas workflow checks EAN format, connection
+capacity, status/type, network costs, maximum gas capacity, meter-list
+structure, each meter's identifier/type/register count and supported boolean
+flags. Electricity additionally checks phase count, maximum power and supported
+generation/storage fields. Counts are derived from validated lists, not
+estimated from account data. Capacity labels are validated as nonempty text;
+no fuse rating is inferred. EAN checks are format-only (18 ASCII digits).
+
+Results cover all explicitly active connections and their meters:
+
+- `PASS`: the checked field exists and is valid across all relevant records.
+- `SKIP`: an optional field is missing/null or the service is not applicable.
+  Partial availability does not count as a pass.
+- `WARN`: a present optional field is malformed or an unrecognized schema
+  field was found; unknown keys and values are never printed.
+- `FAIL`: required EAN or contract/response validation failed. The workflow
+  exits nonzero. EAN is required for the identity of every active connection.
+
+The electricity-only workflow explicitly skips gas field checks. A successful
+combined-account run with gas warnings/skips does not mean every gas field was
+validated. Check both stage sections in the log. This is connection and meter
+metadata validation, not a live meter-reading, DSMR, or Home Assistant entity
+lifecycle test. The existing offline fixture tests cover sensor state and unit
+mapping; no real response is saved.
