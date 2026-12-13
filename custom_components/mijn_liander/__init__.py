@@ -18,17 +18,7 @@ async def async_setup_coordinator(hass: HomeAssistant, entry: ConfigEntry
     """Set up the Liander data update coordinator."""
     coordinator = LianderDataUpdateCoordinator(hass, entry)
 
-    # Optionally, you can perform additional setup here
-    # For example, you might want to perform an initial update to ensure data is available
-
-    # Optionally, perform an initial update to ensure data is available at setup
-    try:
-        await coordinator.async_config_entry_first_refresh()
-    except Exception:
-        _LOGGER.exception("Failed to fetch initial data")
-        raise
-
-    # await coordinator.async_refresh()  # Initial fetch to populate data
+    await coordinator.async_config_entry_first_refresh()
     return coordinator
 
 
@@ -53,11 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Set up Mijn Liander from a config entry."""
     _LOGGER.debug(
         "Setting up Liander component for entry: %s", entry.entry_id)
-    try:
-        coordinator = await async_setup_coordinator(hass, entry)
-    except Exception:
-        _LOGGER.exception("Error setting up coordinator")
-        return False
+    coordinator = await async_setup_coordinator(hass, entry)
 
     # Avoid overwriting hass.data[DOMAIN] entirely
     hass.data.setdefault(DOMAIN, {})
