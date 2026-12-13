@@ -393,3 +393,75 @@ def test_unavailable_meter_collections(
     results = live_script["_field_results"](synthetic_account)
     assert results["Gas meter list structure"].startswith(status)
     assert results["Gas meter number"].startswith("SKIP")
+
+
+def test_mixed_meter_records_are_not_discarded(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A malformed sibling must not hide another meter's invalid fields."""
+    gas = synthetic_account[0]["aansluitingen"]["gas"][0]
+    gas["meters"] = [
+        {"meternummer": 987654321, "type": "Gasmeter"},
+        None,
+        {"meternummer": "synthetic-meter", "private-schema-key": "private-value"},
+    ]
+    results = live_script["_field_results"](synthetic_account)
+    assert results["Gas meter number"].startswith("WARN")
+    assert "observed integer" in results["Gas meter number"]
+    assert results["Gas meter list structure"].startswith("WARN")
+    assert results["Gas meter count availability (derived)"].startswith("WARN")
+    assert results["Gas meter schema"].startswith("WARN")
+    assert live_script["_report_read"](synthetic_account, True, "initial read")
+    output = capsys.readouterr().out
+    for private_value in ("987654321", "synthetic-meter", "private-schema-key", "private-value"):
+        assert private_value not in output
+
+
+@pytest.mark.parametrize(
+    ("value", "category"),
+    [(False, "boolean"), (1, "integer"), (1.5, "number"), ([], "array"), ({}, "object")],
+)
+def test_safe_schema_type_categories(
+    live_script: dict[str, object], value: object, category: str
+) -> None:
+    """Report only static type names when a text field is malformed."""
+    result = live_script["_field_status"](
+        [{"meternummer": value}], "meternummer", live_script["_valid_text"]
+    )
+    assert result == f"WARN (invalid optional field; expected nonempty string; observed {category})"
+
+
+def test_dsmr_identity_availability_and_ambiguity(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+) -> None:
+    """Distinguish a single identity candidate from ambiguous or unavailable data."""
+    field_results = live_script["_field_results"]
+    results = field_results(synthetic_account)
+    assert results["Electricity DSMR identity candidate"] == "PASS"
+    assert results["Gas DSMR identity candidate"] == "PASS"
+    assert results["Electricity DSMR main fuse mapping"].startswith("SKIP")
+    assert results["Gas meter count availability (derived)"] == "PASS"
+    gas = synthetic_account[0]["aansluitingen"]["gas"][0]
+    gas["meters"].append({"meternummer": "second-synthetic-meter"})
+    assert field_results(synthetic_account)["Gas DSMR identity candidate"].startswith("WARN")
+    del gas["meters"][0]["meternummer"]
+    assert field_results(synthetic_account)["Gas DSMR identity candidate"].startswith("SKIP")
+    gas["meters"] = []
+    results = field_results(synthetic_account)
+    assert results["Gas meter count availability (derived)"] == "PASS"
+    assert results["Gas DSMR identity candidate"].startswith("SKIP")
+
+
+def test_active_contract_does_not_hide_unclassified_siblings(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+) -> None:
+    """Keep the confirmed active contract while flagging incomplete classification."""
+    synthetic_account[0]["aansluitingen"]["gas"].append({"contract": None})
+    assert live_script["_validate_account"](synthetic_account, True) is None
+    results = live_script["_field_results"](synthetic_account)
+    assert results["Gas contract coverage"] == "WARN (incomplete contract classification)"
+    assert results["Gas EAN format"] == "PASS"
