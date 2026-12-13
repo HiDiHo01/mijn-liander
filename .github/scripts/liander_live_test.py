@@ -15,10 +15,15 @@ def _validate_connections(payload: object) -> bool:
     return isinstance(payload, list) and bool(payload) and all(
         isinstance(account, dict)
         and isinstance(account.get("aansluitingen"), dict)
+        and any(kind in account["aansluitingen"] for kind in ("elektra", "gas"))
         and all(
-            isinstance(connections, list)
-            and all(isinstance(connection, dict) for connection in connections)
-            for connections in account["aansluitingen"].values()
+            isinstance(account["aansluitingen"][kind], list)
+            and all(
+                isinstance(connection, dict)
+                for connection in account["aansluitingen"][kind]
+            )
+            for kind in ("elektra", "gas")
+            if kind in account["aansluitingen"]
         )
         for account in payload
     )
@@ -47,7 +52,7 @@ async def _run_live_test(username: str, password: str) -> int:
             if not _validate_connections(await coordinator._async_update_data()):
                 print("Live test failed: unexpected response after renewal.")
                 return 1
-    except Exception:  # noqa: BLE001
+    except Exception:
         # The CLI boundary must never emit raw API exceptions or tracebacks.
         print(f"Live test failed during {stage}.")
         return 1
