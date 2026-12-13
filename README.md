@@ -159,3 +159,22 @@ validated. Check both stage sections in the log. This is connection and meter
 metadata validation, not a live meter-reading, DSMR, or Home Assistant entity
 lifecycle test. The existing offline fixture tests cover sensor state and unit
 mapping; no real response is saved.
+
+Optional malformed fields report fixed expected/observed type categories,
+never raw values or dynamic key names. Malformed meter-list entries do not
+hide checks on valid sibling records, and unknown contract flags are reported
+as incomplete coverage even if another active contract is confirmed.
+
+The meter count availability check describes the derived sensor count (a valid
+empty list can produce zero). The DSMR identity candidate check reports whether
+one active connection and one meter with valid identifiers are available; it
+does not establish a match to a DSMR device. Multiple candidates require
+explicit selection and incomplete identities are skipped. Phase count and
+capacity labels are independently checked where present. Main fuse mapping is
+explicitly skipped because no verified explicit rating field is available;
+the capacity label is not interpreted as a fuse rating.
+
+To verify a revision, dispatch both manual workflows on `main` and inspect
+both read sections. Record only the workflow run links and sanitized statuses
+in the tracking issue. A successful job with optional warnings or skips is
+not proof that those fields passed. Never attach raw responses.
