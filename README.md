@@ -104,3 +104,18 @@ bash .github/scripts/install-test-dependencies.sh
 To check reproducibility of an unchanged lock, run the same compile command
 without `--upgrade` and verify `git diff --exit-code -- requirements_test.txt`.
 Use `--upgrade` only when intentionally refreshing the resolved dependencies.
+
+## Optional live API smoke test
+
+Maintainers can run **Liander live API test** from GitHub Actions after the
+workflow is available on `main`. Configure the `liander-live-test` environment
+with a deployment branch rule matching only `main`, required approval where
+available, and environment secrets `LIANDER_USERNAME` and `LIANDER_PASSWORD`.
+Never put credentials in the repository or workflow inputs.
+
+Dispatch the workflow on `main` only. It uses the actual integration coordinator
+to authenticate, read the connections endpoint, force token renewal and read
+again. It reports only sanitized test outcomes; no account payloads, identifiers,
+tokens or artifacts are published. Gas is optional. This test is intentionally
+separate from ordinary offline CI and does not verify the full Home Assistant
+setup or all entity states.
