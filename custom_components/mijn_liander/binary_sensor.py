@@ -15,7 +15,7 @@ from homeassistant.components.binary_sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNKNOWN, EntityCategory
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
@@ -260,7 +260,10 @@ class LianderBinarySensor(
             sw_version=VERSION,
         )
 
-        self._attr_is_on = self._get_is_on()
+    @property
+    def is_on(self) -> bool | None:
+        """Return the current state from coordinator data, including at startup."""
+        return self._get_is_on()
 
     @property
     def icon(self) -> str | None:  # type: ignore[override]
@@ -270,15 +273,9 @@ class LianderBinarySensor(
             return icon_inactive
         return self.entity_description.icon
 
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        """Update binary state once through the coordinator's managed listener."""
-        self._attr_is_on = self._get_is_on()
-        super()._handle_coordinator_update()
-
     def is_inactive(self) -> bool:
         """Determine if the sensor is active."""
-        return not getattr(self, "_attr_is_on", False)
+        return not self.is_on
 
     def _get_is_on(self) -> bool | None:
         """Return validated booleans, retaining unknown for absent API fields."""
