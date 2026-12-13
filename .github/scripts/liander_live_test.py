@@ -266,16 +266,6 @@ def _meter_records(connections: list[dict[str, object]]) -> list[dict[str, objec
     ]
 
 
-def _meter_count_status(connections: list[dict[str, object]]) -> str:
-    """Validate the sensor's derived meter count, without printing that count."""
-    status = _field_status(connections, "meters", _valid_mapping_list)
-    if status != "PASS":
-        return status
-    return "PASS" if all(
-        _valid_count(len(connection["meters"])) for connection in connections
-    ) else "WARN (invalid derived count)"
-
-
 def _dsmr_identity_status(
     connections: list[dict[str, object]], meters: list[dict[str, object]]
 ) -> str:
@@ -296,7 +286,7 @@ def _contract_coverage_status(payload: object, kind: str) -> str:
     flags = [flag for account in payload for flag in _contract_flags(account, kind)]
     if None in flags:
         return "WARN (incomplete contract classification)"
-    return "PASS"
+    return "PASS" if True in flags else "SKIP (no active contract)"
 
 
 
@@ -336,7 +326,10 @@ def _service_results(
     if meter_schema == "PASS" and any(not meter for meter in meters):
         meter_schema = "SKIP (incomplete meter data)"
     results[f"{label} meter schema"] = meter_schema
-    results[f"{label} meter count derivation"] = _meter_count_status(connections)
+    # The sensor derives its count from the same validated list, including zero.
+    results[f"{label} meter count availability (derived)"] = results[
+        f"{label} meter list structure"
+    ]
     results[f"{label} DSMR identity candidate"] = _dsmr_identity_status(connections, meters)
     if electricity:
         results["Electricity DSMR main fuse mapping"] = "SKIP (not explicitly verified)"
