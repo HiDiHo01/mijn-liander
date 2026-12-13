@@ -12,13 +12,35 @@ Upgrade Home Assistant before installing or updating this integration.
 
 ## Install via Home Assistant Marketplace
 
-Mijn Liander can be installed from the built-in Marketplace on supported Home Assistant versions. Use the button below to open the repository in your Home Assistant instance:
+Install Mijn Liander using the built-in Marketplace. Open the repository in your
+Home Assistant instance with the button below:
 
 [![Open your Home Assistant instance and show the Mijn Liander repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=HiDiHo01&repository=mijn-liander&category=integration)
 
-If Mijn Liander is not yet in the public catalog, the Marketplace offers to add it as a custom repository. Confirm that step, then download the integration. Restart Home Assistant and go to **Settings > Devices & services > Add integration**, find **Mijn Liander**, and sign in with your Mijn Liander account.
+You can also install it directly from Home Assistant:
 
-If you use HACS instead of Marketplace on a supported Home Assistant version, install Mijn Liander through HACS. Use the [HACS repository link](https://my.home-assistant.io/redirect/hacs_repository/?owner=HiDiHo01&repository=mijn-liander&category=integration), or add `https://github.com/HiDiHo01/mijn-liander` manually under **HACS > Integrations > Custom repositories** with the **Integration** category. Download the integration, restart Home Assistant, then go to **Settings > Devices & services > Add integration**, select **Mijn Liander**, and sign in with your Mijn Liander account to receive data.
+1. Go to **Settings > Marketplace** and accept the community-content warning if prompted.
+2. Search for **Mijn Liander**. If it is not listed, select **Add from link**,
+   connect your GitHub account when prompted, and enter
+   `https://github.com/HiDiHo01/mijn-liander`. Select **Add** and, if requested,
+   choose **Integration** as the type.
+3. Open the repository, select **Install**, review the version, and confirm.
+4. Restart Home Assistant if prompted.
+5. If the integration setup does not open automatically, go to
+   **Settings > Devices & services > Add integration**, select **Mijn Liander**,
+   and sign in with your Mijn Liander account.
+
+Updates appear under **Settings > Updates**. Restart Home Assistant after an
+integration update.
+
+### Migrating from HACS
+
+Since Home Assistant 2026.11, Marketplace replaces the separate HACS
+integration. Existing HACS installations, custom repositories and update
+entities migrate automatically when Home Assistant starts after the upgrade.
+Do not reinstall HACS or add Mijn Liander a second time if it is already
+installed and configured. See the
+[official Marketplace documentation](https://www.home-assistant.io/integrations/marketplace/#coming-from-hacs).
 
 Gas entities are created only for an active gas contract. The integration removes
 them when every address confirms an empty gas list or inactive contracts.
@@ -94,7 +116,7 @@ entries and devices with remaining entities are preserved.
 
 ## Manual installation
 
-1. Download the [latest version of this repository](https://github.com/HiDiHo01/mijn-liander/archive/refs/heads/main.zip).
+1. Download the latest compatible stable version from [Releases](https://github.com/HiDiHo01/mijn-liander/releases).
 2. Copy the `custom_components/mijn_liander` directory to `<config>/custom_components/mijn_liander` in Home Assistant.
 3. Restart Home Assistant.
 4. Add **Mijn Liander** through **Settings > Devices & services > Add integration** and sign in with your Mijn Liander account.
