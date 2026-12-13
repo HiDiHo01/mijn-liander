@@ -143,7 +143,14 @@ generation/storage fields. Counts are derived from validated lists, not
 estimated from account data. Capacity labels are validated as nonempty text;
 no fuse rating is inferred. EAN checks are format-only (18 ASCII digits).
 
-Results cover all explicitly active connections and their meters:
+Results cover all explicitly active connections and their meters. The feed-in
+start timestamp (`levertTerugVanaf`) is applicable only when the connection's
+`levertTerug` flag is explicitly `true`. Disabled feed-in produces `SKIP
+(feed-in disabled)`; unknown or incomplete feed-in status cannot produce a
+PASS for the date. Enabled connections retain the timezone-aware timestamp
+validation and missing/invalid optional-field handling.
+
+Result meanings:
 
 - `PASS`: the checked field exists and is valid across all relevant records.
 - `SKIP`: an optional field is missing/null or the service is not applicable.
