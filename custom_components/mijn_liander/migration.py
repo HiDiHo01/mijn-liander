@@ -95,10 +95,8 @@ def _migrate_entity_preserving_id(
         existing = registry.async_get(existing_entity_id)
         if existing is None or existing.config_entry_id != config_entry.entry_id:
             _LOGGER.error(
-                "Cannot migrate legacy Mijn Liander entity %s: "
-                "unique ID %s is already registered to another config entry",
-                entry.entity_id,
-                new_unique_id,
+                "Cannot migrate a legacy Mijn Liander entity because its "
+                "unique ID is already registered to another config entry"
             )
             return False
 
@@ -330,6 +328,8 @@ _LEGACY_SERVICE_GROUP_CLEANUP_KEY = "_legacy_service_group_cleanup_v1"
 def _remove_empty_legacy_service_group_devices(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
+    *,
+    preserve_gas: bool,
 ) -> int:
     """Remove empty, exclusively owned legacy service-group device records."""
     device_reg = device_registry.async_get(hass)
@@ -341,8 +341,9 @@ def _remove_empty_legacy_service_group_devices(
             (DOMAIN, entry_id, None),
         },
         SERVICE_NAME_USER: {(DOMAIN, f"{entry_id}_{SERVICE_NAME_USER}")},
-        SERVICE_NAME_GAS: {(DOMAIN, f"{entry_id}_{SERVICE_NAME_GAS}")},
     }
+    if not preserve_gas:
+        allowed_groups[SERVICE_NAME_GAS] = {(DOMAIN, f"{entry_id}_{SERVICE_NAME_GAS}")}
     removed_count = 0
 
     for device in device_registry.async_entries_for_config_entry(
@@ -393,10 +394,14 @@ def _remove_empty_legacy_service_group_devices(
 async def async_migrate_registry(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
+    *,
+    preserve_gas: bool = False,
 ) -> None:
     """Migrate existing entity and device identities before platform setup."""
     if not config_entry.data.get(_LEGACY_SERVICE_GROUP_CLEANUP_KEY, False):
-        _remove_empty_legacy_service_group_devices(hass, config_entry)
+        _remove_empty_legacy_service_group_devices(
+            hass, config_entry, preserve_gas=preserve_gas
+        )
         hass.config_entries.async_update_entry(
             config_entry,
             data={

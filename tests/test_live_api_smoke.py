@@ -186,6 +186,34 @@ def synthetic_account() -> list[dict[str, object]]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+async def test_live_reads_use_separate_opaque_tokens(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Run both real coordinator reads offline and check each uses its own login."""
+    factory = MagicMock()
+    session = MagicMock()
+    factory.return_value.__aenter__.return_value = session
+    tokens = ["first-test-token", "second-test-token"]
+    login = MagicMock(status=200)
+    login.json = AsyncMock(side_effect=[{"jwt": token} for token in tokens])
+    account = MagicMock(status=200)
+    account.json = AsyncMock(return_value=synthetic_account)
+    session.post.return_value.__aenter__.return_value = login
+    session.get.return_value.__aenter__.return_value = account
+    monkeypatch.setattr("aiohttp.ClientSession", factory)
+
+    assert await live_script["_run_live_test"]("synthetic", "synthetic-password", True) == 0
+    assert session.post.call_count == session.get.call_count == 2
+    assert [call.kwargs["headers"]["Authorization"] for call in session.get.call_args_list] == [
+        f"Bearer {token}" for token in tokens
+    ]
+    output = capsys.readouterr().out
+    assert not any(token in output for token in tokens)
+
+
 def test_individual_gas_and_electricity_checks(
     live_script: dict[str, object],
     synthetic_account: list[dict[str, object]],

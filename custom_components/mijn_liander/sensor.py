@@ -376,8 +376,8 @@ async def async_setup_entry(
         )
     ]
 
-    # Add entities
-    async_add_entities(sensors, True)
+    # The coordinator has already completed its first refresh.
+    async_add_entities(sensors)
 
 
 @dataclass
@@ -556,7 +556,7 @@ class LianderSensor(CoordinatorEntity[LianderDataUpdateCoordinator], SensorEntit
         data = self.coordinator.data
 
         if not data:
-            _LOGGER.debug("No coordinator data available for sensor %s", self._attr_unique_id)
+            _LOGGER.debug("No coordinator data available for sensor %s", self.entity_description.key)
             return None
 
         if self.entity_description.key == "address":

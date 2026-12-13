@@ -12,7 +12,11 @@ If Mijn Liander is not yet in the public catalog, the Marketplace offers to add 
 
 For Home Assistant versions before 2026.11, install Mijn Liander through HACS. Use the [HACS repository link](https://my.home-assistant.io/redirect/hacs_repository/?owner=HiDiHo01&repository=mijn-liander&category=integration), or add `https://github.com/HiDiHo01/mijn-liander` manually under **HACS > Integrations > Custom repositories** with the **Integration** category. Download the integration, restart Home Assistant, then go to **Settings > Devices & services > Add integration**, select **Mijn Liander**, and sign in with your Mijn Liander account to receive data.
 
-Gas entities are created only while the account has an active gas contract. If the contract is added or removed later, the integration refreshes its entities when the account data next updates.
+Gas entities are created only for an active gas contract. The integration removes
+them when every address confirms an empty gas list or inactive contracts.
+Missing or malformed gas records leave existing registrations intact. Valid
+electricity readings remain available. Home Assistant retries a refresh if the
+response contains no usable connection lists.
 
 The User device includes the combined Address sensor and separate Postal code,
 Street, House number, House number addition, and City sensors. They share the
@@ -25,6 +29,14 @@ email address. Each account has its own data and devices. The same email address
 can only be configured once; capitalization and surrounding whitespace do not
 create a separate account. Re-authentication renews credentials for the existing
 account; add another integration entry to use a different email address.
+New accounts receive numbered titles such as `Mijn Liander 1`. During setup,
+the integration replaces older titles that match the login email before any
+network requests. Custom names and entity IDs are preserved. Reauthentication
+suggests only the email address and timeout. Enter the password again.
+
+Each coordinator refresh obtains one fresh bearer token for the account read.
+Liander validates the token. The integration no longer decodes its contents or
+saves it in the config entry. Setup removes any previously saved bearer token.
 If the API rejects authentication (HTTP 401 or 403), Home Assistant requests
 reauthentication. Temporary connection failures and service errors are retried
 by Home Assistant instead of permanently failing setup.
@@ -124,8 +136,8 @@ to the same runtime credential variables and use the shared
 `.github/scripts/liander_live_test.py` script. The workflows explicitly set
 `LIANDER_EXPECT_GAS` to `"false"` or `"true"`, respectively.
 
-The actual integration coordinator authenticates, reads the connections endpoint,
-forces token renewal and reads again. Both responses must confirm an active
+The integration coordinator authenticates and reads the connections endpoint
+twice, using a fresh login for each read. Both responses must confirm an active
 electricity contract and match the configured gas-contract expectation. Missing
 or malformed contract data that prevents a reliable determination fails safely.
 An explicitly empty gas list or exclusively inactive gas contracts can confirm
