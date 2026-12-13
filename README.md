@@ -25,6 +25,9 @@ email address. Each account has its own data and devices. The same email address
 can only be configured once; capitalization and surrounding whitespace do not
 create a separate account. Re-authentication renews credentials for the existing
 account; add another integration entry to use a different email address.
+If the API rejects authentication (HTTP 401 or 403), Home Assistant requests
+reauthentication. Temporary connection failures and service errors are retried
+by Home Assistant instead of permanently failing setup.
 
 Use your Mijn Liander credentials in the login fields. The integration requests
 that automatic completion be disabled, but browsers and password managers can
