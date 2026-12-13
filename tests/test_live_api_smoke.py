@@ -55,16 +55,14 @@ async def test_live_error_is_sanitized(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """Prevent raw API errors and credentials from reaching CI output."""
-    coordinator = MagicMock()
-    coordinator._async_update_data = AsyncMock(
-        side_effect=RuntimeError("private-payload")
-    )
-    coordinator_type = MagicMock()
-    coordinator_type.__new__ = MagicMock(return_value=coordinator)
+    class FakeCoordinator:
+        """Simulate a coordinator whose production request fails."""
+
+        _async_update_data = AsyncMock(side_effect=RuntimeError("private-payload"))
     monkeypatch.setitem(
         live_script["_run_live_test"].__globals__,
         "LianderDataUpdateCoordinator",
-        coordinator_type,
+        FakeCoordinator,
     )
     assert await live_script["_run_live_test"]("private-user", "private-password") == 1
     captured = capsys.readouterr()
