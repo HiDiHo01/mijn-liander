@@ -30,18 +30,27 @@ def _validate_connections(payload: object) -> bool:
     )
 
 
-def _active_contract_state(
-    payload: list[dict[str, object]], kind: str
-) -> bool | None:
+def _active_contract_state(payload: object, kind: str) -> bool | None:
     """Distinguish confirmed absence from unknown contract data."""
+    if not isinstance(payload, list):
+        return None
     unknown = False
     for account in payload:
-        connections = account["aansluitingen"]
+        if not isinstance(account, dict):
+            unknown = True
+            continue
+        connections = account.get("aansluitingen")
+        if not isinstance(connections, dict):
+            unknown = True
+            continue
         records = connections.get(kind)
-        if records is None:
+        if not isinstance(records, list):
             unknown = True
             continue
         for record in records:
+            if not isinstance(record, dict):
+                unknown = True
+                continue
             contract = record.get("contract")
             if contract is True:
                 return True
