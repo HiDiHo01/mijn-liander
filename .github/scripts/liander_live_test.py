@@ -289,7 +289,6 @@ def _contract_coverage_status(payload: object, kind: str) -> str:
     return "PASS" if True in flags else "SKIP (no active contract)"
 
 
-
 def _schema_status(records: list[dict[str, object]], known_keys: set[str]) -> str:
     """Report unrecognized schema fields without printing their names or values."""
     if any(record.keys() - known_keys for record in records):
@@ -298,7 +297,7 @@ def _schema_status(records: list[dict[str, object]], known_keys: set[str]) -> st
 
 
 def _service_results(
-    connections: list[dict[str, object]], *, electricity: bool
+    connections: list[dict[str, object]], *, electricity: bool, coverage: str
 ) -> dict[str, str]:
     """Validate all active connection and meter fields for one service."""
     label = "Electricity" if electricity else "Gas"
@@ -330,7 +329,11 @@ def _service_results(
     results[f"{label} meter count availability (derived)"] = results[
         f"{label} meter list structure"
     ]
-    results[f"{label} DSMR identity candidate"] = _dsmr_identity_status(connections, meters)
+    results[f"{label} DSMR identity candidate"] = (
+        "SKIP (incomplete contract classification)"
+        if coverage.startswith("WARN")
+        else _dsmr_identity_status(connections, meters)
+    )
     if electricity:
         results["Electricity DSMR main fuse mapping"] = "SKIP (not explicitly verified)"
     return results
@@ -344,13 +347,21 @@ def _field_results(payload: object) -> dict[str, str]:
         for account in accounts
         if isinstance(account.get("aansluitingen"), dict)
     ]
+    electricity_coverage = _contract_coverage_status(accounts, "elektra")
+    gas_coverage = _contract_coverage_status(accounts, "gas")
     return {
         "Account schema": _schema_status(accounts, {"adres", "aansluitingen"}),
         "Connection services schema": _schema_status(services, {"elektra", "gas"}),
-        "Electricity contract coverage": _contract_coverage_status(accounts, "elektra"),
-        "Gas contract coverage": _contract_coverage_status(accounts, "gas"),
-        **_service_results(_active_records(accounts, "elektra"), electricity=True),
-        **_service_results(_active_records(accounts, "gas"), electricity=False),
+        "Electricity contract coverage": electricity_coverage,
+        "Gas contract coverage": gas_coverage,
+        **_service_results(
+            _active_records(accounts, "elektra"), electricity=True,
+            coverage=electricity_coverage,
+        ),
+        **_service_results(
+            _active_records(accounts, "gas"), electricity=False,
+            coverage=gas_coverage,
+        ),
     }
 
 
