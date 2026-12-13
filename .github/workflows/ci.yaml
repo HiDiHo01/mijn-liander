@@ -38,7 +38,7 @@ jobs:
       - name: Lint Python
         uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89
         with:
-          src: ./custom_components/mijn_liander ./tests
+          src: ./custom_components/mijn_liander ./tests ./.github/scripts/liander_live_test.py
           args: check --config ruff.toml
           version: "0.16.10"
 
