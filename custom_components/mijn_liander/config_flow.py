@@ -100,7 +100,7 @@ async def _validate_input(username: str, password: str) -> dict[str, str]:
     except aiohttp.ClientResponseError as error:
         return {"status": "error", "error": _map_http_error(error)}
     except aiohttp.ClientError, TimeoutError:
-        _LOGGER.exception("Network error validating credentials")
+        _LOGGER.warning("Network error validating credentials")
         return {"status": "error", "error": "cannot_connect"}
 
 
@@ -162,10 +162,10 @@ class ConfigFlow(config_entries.ConfigFlow):
                     credentials[CONF_USERNAME], credentials[CONF_PASSWORD]
                 )
         except TimeoutError:
-            _LOGGER.exception("Timeout error validating credentials")
+            _LOGGER.warning("Timeout error validating credentials")
             return {"status": "error", "error": "cannot_connect"}
         except Exception:
-            _LOGGER.exception("Unexpected exception during validation")
+            _LOGGER.error("Unexpected error during credential validation")
             return {"status": "error", "error": "unknown"}
 
     async def async_step_user(
