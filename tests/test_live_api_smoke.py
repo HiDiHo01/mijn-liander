@@ -465,3 +465,4 @@ def test_active_contract_does_not_hide_unclassified_siblings(
     results = live_script["_field_results"](synthetic_account)
     assert results["Gas contract coverage"] == "WARN (incomplete contract classification)"
     assert results["Gas EAN format"] == "PASS"
+    assert results["Gas DSMR identity candidate"] == "SKIP (incomplete contract classification)"
