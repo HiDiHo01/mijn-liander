@@ -19,7 +19,9 @@ from homeassistant.helpers.selector import (
     TextSelectorType,
 )
 
+from . import account_data_without_token, next_account_title
 from .const import API_LOGIN_URL, DOMAIN
+from .data import get_bearer_token
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -87,13 +89,9 @@ async def _validate_input(username: str, password: str) -> dict[str, str]:
         ):
             response.raise_for_status()
             login_response: object = await response.json()
-            jwt_token = (
-                login_response.get("jwt") if isinstance(login_response, dict) else None
-            )
-
-            if isinstance(jwt_token, str) and jwt_token.strip():
+            if get_bearer_token(login_response) is not None:
                 _LOGGER.debug("Mijn Liander authentication succeeded")
-                return {"status": "success", "jwt_token": jwt_token}
+                return {"status": "success"}
 
             _LOGGER.warning("Valid JWT token not found in login response")
             return {"status": "error", "error": "invalid_auth"}
@@ -188,11 +186,8 @@ class ConfigFlow(config_entries.ConfigFlow):
 
                 if validation_result["status"] == "success":
                     return self.async_create_entry(
-                        title=username,
-                        data={
-                            **validated_data,
-                            "jwt_token": validation_result["jwt_token"],
-                        },
+                        title=next_account_title(self.hass),
+                        data=validated_data,
                     )
 
                 errors["base"] = validation_result.get("error", "unknown")
@@ -234,15 +229,13 @@ class ConfigFlow(config_entries.ConfigFlow):
                     if validation_result["status"] == "success":
                         return self.async_update_reload_and_abort(
                             entry,
-                            data_updates={
-                                **validated_data,
-                                "jwt_token": validation_result["jwt_token"],
-                            },
+                            data={**account_data_without_token(entry), **validated_data},
                         )
                     errors["base"] = validation_result.get("error", "unknown")
 
         data_schema = self.add_suggested_values_to_schema(
-            STEP_USER_DATA_SCHEMA, entry.data
+            STEP_USER_DATA_SCHEMA,
+            {key: entry.data[key] for key in (CONF_USERNAME, "timeout") if key in entry.data},
         )
         stored_username = entry.data.get(CONF_USERNAME, entry.unique_id)
         account_name = stored_username if isinstance(stored_username, str) else entry.title

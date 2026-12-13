@@ -4,13 +4,16 @@ import asyncio
 import logging
 import os
 from collections.abc import Callable
-from datetime import UTC, datetime
 
 import aiohttp
 
 from custom_components.mijn_liander.coordinator import LianderDataUpdateCoordinator
 from custom_components.mijn_liander.data import get_mapping_list
-from custom_components.mijn_liander.gas import has_active_gas_contract
+from custom_components.mijn_liander.gas import (
+    get_contract_flags,
+    get_contract_state,
+    has_active_gas_contract,
+)
 from custom_components.mijn_liander.sensor import _parse_numeric_value, _parse_timestamp
 
 
@@ -33,43 +36,13 @@ def _validate_connections(payload: object) -> bool:
     )
 
 
-def _contract_flags(account: object, kind: str) -> list[bool | None]:
-    """Collect explicit boolean contract flags or unknown states for one address."""
-    if not isinstance(account, dict):
-        return [None]
-    connections = account.get("aansluitingen")
-    if not isinstance(connections, dict):
-        return [None]
-    records = connections.get(kind)
-    if not isinstance(records, list):
-        return [None]
-    return [
-        record["contract"]
-        if isinstance(record, dict) and isinstance(record.get("contract"), bool)
-        else None
-        for record in records
-    ]
-
-
-def _active_contract_state(payload: object, kind: str) -> bool | None:
-    """Distinguish confirmed absence from unknown contract data."""
-    if not isinstance(payload, list) or not payload:
-        return None
-    flags = [flag for account in payload for flag in _contract_flags(account, kind)]
-    if True in flags:
-        return True
-    if None in flags:
-        return None
-    return False
-
-
 def _validate_account(payload: object, expect_gas: bool) -> str | None:
     """Return a static error message when the configured account does not match."""
     if not _validate_connections(payload):
         return "unexpected account response structure"
-    if _active_contract_state(payload, "elektra") is not True:
+    if get_contract_state(payload, "elektra") is not True:
         return "active electricity contract not confirmed"
-    gas_state = _active_contract_state(payload, "gas")
+    gas_state = get_contract_state(payload, "gas")
     if gas_state is None:
         return "active gas contract state could not be determined"
     if has_active_gas_contract(payload) is not expect_gas:
@@ -304,7 +277,7 @@ def _contract_coverage_status(payload: object, kind: str) -> str:
     """Report unclassified siblings even when another active contract is confirmed."""
     if not isinstance(payload, list):
         return "SKIP (missing)"
-    flags = [flag for account in payload for flag in _contract_flags(account, kind)]
+    flags = [flag for account in payload for flag in get_contract_flags(account, kind)]
     if None in flags:
         return "WARN (incomplete contract classification)"
     return "PASS" if True in flags else "SKIP (no active contract)"
@@ -420,15 +393,12 @@ async def _run_live_test(
             coordinator._session = session
             coordinator._username = username
             coordinator._password = password
-            coordinator._token = None
-            coordinator._token_expiry = None
 
             stage = "authentication and initial account read"
             if not _report_read(await coordinator._async_update_data(), expect_gas, stage):
                 return 1
 
             stage = "token renewal and second account read"
-            coordinator._token_expiry = datetime.now(UTC)
             if not _report_read(await coordinator._async_update_data(), expect_gas, stage):
                 return 1
     except Exception:

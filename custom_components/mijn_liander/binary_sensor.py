@@ -67,7 +67,8 @@ async def async_setup_entry(
         )
     ]
 
-    async_add_entities(binary_sensors, True)
+    # The coordinator has already completed its first refresh.
+    async_add_entities(binary_sensors)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -319,14 +320,3 @@ class LianderBinarySensor(
     def extra_state_attributes(self) -> dict[str, str]:
         """Return attribution without duplicating raw personal account payloads."""
         return {"attribution": ATTRIBUTION}
-
-    async def async_update(self) -> None:
-        """Trigger a manual update via the coordinator.
-        This will never be called unless:
-        Home Assistant requests it via entity.async_update(), which it normally doesn’t for coordinator-based entities.
-        You or another integration explicitly call async_update().
-        This is useful for testing or if you want to force an update manually.
-        Note: This method is not typically used in coordinator-based entities.
-        """
-        # Forcing a data refresh request from the coordinator manually (not in use)
-        await self.coordinator.async_request_refresh()

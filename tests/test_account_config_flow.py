@@ -47,7 +47,7 @@ def authentication_fixture() -> Generator[AsyncMock]:
     """Stub remote authentication while exercising the real config-flow manager."""
     with patch(
         "custom_components.mijn_liander.config_flow._validate_input",
-        return_value={"status": "success", "jwt_token": "new-test-token"},
+        return_value={"status": "success"},
     ) as authentication_mock:
         yield authentication_mock
 
@@ -117,11 +117,9 @@ async def test_multiple_email_accounts(
             data=_credentials(f" {email_address} "),
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
-        assert result["title"] == email_address
-        assert result["data"] == {
-            **_credentials(email_address),
-            "jwt_token": "new-test-token",
-        }
+        assert result["title"] == f"Mijn Liander {len(created_entries) + 1}"
+        assert result["data"] == _credentials(email_address)
+        assert "jwt_token" not in result["result"].data
         assert result["result"].unique_id == email_address.casefold()
         created_entries.append(result["result"])
 
@@ -264,6 +262,12 @@ async def test_reauth_initializes_with_stored_entry_data(
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "reauth_confirm"
     assert result["errors"] == {}
+    suggestions = {
+        field.schema: field.description["suggested_value"]
+        for field in result["data_schema"].schema
+        if isinstance(field.description, dict) and "suggested_value" in field.description
+    }
+    assert suggestions == {CONF_USERNAME: "first@example.com", "timeout": 8}
     assert existing_entry.data["jwt_token"] == "old-test-token"
     authentication.assert_not_awaited()
 
@@ -295,10 +299,8 @@ async def test_reauth_preserves_account_identity(
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
     assert existing_entry.unique_id == legacy_unique_id
-    assert existing_entry.data == {
-        **_credentials("FIRST@example.com"),
-        "jwt_token": "new-test-token",
-    }
+    assert existing_entry.data == _credentials("FIRST@example.com")
+    assert "jwt_token" not in existing_entry.data
     assert dict(other_entry.data) == other_data
     assert len(hass.config_entries.async_entries(DOMAIN)) == 2
     authentication.assert_awaited_once_with("FIRST@example.com", "test-password")
@@ -380,7 +382,8 @@ async def test_login_request_timeout_is_mapped(login_response: MagicMock) -> Non
 
 
 @pytest.mark.parametrize(
-    "invalid_payload", [None, [], {}, {"jwt": None}, {"jwt": 123}, {"jwt": " "}]
+    "invalid_payload",
+    [None, [], {}, {"jwt": None}, {"jwt": 123}, {"jwt": " "}, {"jwt": "bad\r\nvalue"}],
 )
 async def test_invalid_login_payload_is_rejected(
     login_response: MagicMock, invalid_payload: object
@@ -402,7 +405,7 @@ async def test_login_does_not_log_credentials(
     with caplog.at_level("DEBUG", logger="custom_components.mijn_liander.config_flow"):
         result = await _validate_input("private@example.com", "private-test-password")
 
-    assert result == {"status": "success", "jwt_token": "private-test-token"}
+    assert result == {"status": "success"}
     for sensitive_value in (
         "private@example.com",
         "private-test-password",

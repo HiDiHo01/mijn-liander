@@ -3,11 +3,10 @@
 import json
 import logging
 from copy import deepcopy
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import jwt
 import pytest
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_component import EntityComponent
@@ -403,24 +402,20 @@ async def test_coordinator_debug_logs_do_not_expose_payloads(
     coordinator = object.__new__(LianderDataUpdateCoordinator)
     coordinator._username = "synthetic-user@example.invalid"
     coordinator._password = "synthetic-test-password"
-    token = jwt.encode(
-        {"exp": (datetime.now(UTC) + timedelta(hours=1)).timestamp()},
-        "synthetic-test-signing-key-32-characters",
-        algorithm="HS256",
-    )
-    response = MagicMock(status=200)
-    response.json = AsyncMock(
-        return_value={"jwt": token} if operation == "login" else api_data
-    )
+    token = "synthetic-opaque-token"
     coordinator._session = MagicMock()
-    coordinator._session.post.return_value.__aenter__ = AsyncMock(return_value=response)
-    coordinator._session.get.return_value.__aenter__ = AsyncMock(return_value=response)
-    coordinator.get_valid_token = AsyncMock(return_value=token)
+    for method, data in (
+        (coordinator._session.post, {"jwt": token}),
+        (coordinator._session.get, api_data),
+    ):
+        response = MagicMock(status=200)
+        response.json = AsyncMock(return_value=data)
+        method.return_value.__aenter__.return_value = response
     with caplog.at_level(
         logging.DEBUG, logger="custom_components.mijn_liander.coordinator"
     ):
         if operation == "login":
-            await coordinator._async_renew_token()
+            assert await coordinator.get_valid_token() == token
         else:
             assert await coordinator._async_update_data() is api_data
     for private_value in (

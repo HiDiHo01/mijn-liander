@@ -1,7 +1,31 @@
-"""Validate shared connection and meter containers from the Liander API."""
+"""Validate login, connection and meter data from the Liander API."""
+
+import re
 
 from .const import SERVICE_NAME_GAS
 from .gas import get_active_gas_connection
+
+
+def get_bearer_token(payload: object) -> str | None:
+    """Validate the HTTP bearer syntax without interpreting token claims."""
+    token = payload.get("jwt") if isinstance(payload, dict) else None
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9._~+/-]+=*", token):
+        return None
+    return token
+
+
+def has_connection_list(account: object) -> bool:
+    """Recognize usable connections, including an explicitly empty service list."""
+    connections = account.get("aansluitingen") if isinstance(account, dict) else None
+    if not isinstance(connections, dict):
+        return False
+    for kind in ("elektra", "gas"):
+        records = connections.get(kind)
+        if isinstance(records, list) and (
+            not records or any(isinstance(record, dict) for record in records)
+        ):
+            return True
+    return False
 
 
 def get_mapping_list(value: object) -> list[dict[str, object]] | None:
