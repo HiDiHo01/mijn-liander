@@ -3,12 +3,15 @@
 import asyncio
 import logging
 import os
+from collections.abc import Callable
 from datetime import UTC, datetime
 
 import aiohttp
 
 from custom_components.mijn_liander.coordinator import LianderDataUpdateCoordinator
+from custom_components.mijn_liander.data import get_mapping_list
 from custom_components.mijn_liander.gas import has_active_gas_contract
+from custom_components.mijn_liander.sensor import _parse_numeric_value
 
 
 def _validate_connections(payload: object) -> bool:
@@ -74,6 +77,203 @@ def _validate_account(payload: object, expect_gas: bool) -> str | None:
     return None
 
 
+def _valid_text(value: object) -> bool:
+    """Require a nonempty string without assuming a specific model or capacity."""
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _valid_ean(value: object) -> bool:
+    """Validate an EAN identifier as 18 ASCII digits without converting to int."""
+    return (
+        isinstance(value, str)
+        and len(value) == 18
+        and value.isascii()
+        and value.isdigit()
+    )
+
+
+def _valid_number(value: object) -> bool:
+    """Use the production sensor's finite numeric parser."""
+    return _parse_numeric_value(value) is not None
+
+
+def _valid_capacity(value: object) -> bool:
+    """Reject negative and non-finite physical capacity values."""
+    number = _parse_numeric_value(value)
+    return number is not None and number >= 0
+
+
+def _valid_count(value: object) -> bool:
+    """Accept an explicit nonnegative integer count, not a boolean."""
+    return type(value) is int and value >= 0
+
+
+def _valid_phase_count(value: object) -> bool:
+    """Accept one to three phases represented by a string or integer."""
+    return (
+        type(value) is int and 1 <= value <= 3
+        or isinstance(value, str) and value in {"1", "2", "3"}
+    )
+
+
+def _valid_bool(value: object) -> bool:
+    """Accept only explicit API booleans, including false."""
+    return isinstance(value, bool)
+
+
+def _valid_mapping_list(value: object) -> bool:
+    """Use the production list validator, including explicitly empty lists."""
+    return get_mapping_list(value) is not None
+
+
+# Static names only: never use a remote key or value as a log label.
+FieldCheck = tuple[str, str, Callable[[object], bool]]
+
+_CONNECTION_CHECKS: tuple[FieldCheck, ...] = (
+    ("Connection capacity", "aansluitwaarde", _valid_text),
+    ("Connection status", "status", _valid_text),
+    ("Connection type", "type", _valid_text),
+    ("Network costs", "netwerkkosten", _valid_number),
+    ("Contract flag", "contract", _valid_bool),
+    ("Meter reading permission", "toestemmingVoorUitlezen", _valid_bool),
+    ("Meter fault check permission", "meterstoringscheckToegestaan", _valid_bool),
+    ("Contractless cases", "contractloosCases", _valid_mapping_list),
+    ("Meter list structure", "meters", _valid_mapping_list),
+)
+_ELECTRICITY_CHECKS: tuple[FieldCheck, ...] = (
+    ("Maximum power", "maximaalVermogen", _valid_capacity),
+    ("Feed-in flag", "levertTerug", _valid_bool),
+    ("Smart meter request permission", "nieuweSlimmeMeterAanvragenToegestaan", _valid_bool),
+    ("Generation installations", "opwekinstallaties", _valid_mapping_list),
+    ("Storage installations", "opslaginstallaties", _valid_mapping_list),
+)
+_GAS_CHECKS: tuple[FieldCheck, ...] = (
+    ("Maximum capacity", "maximaleCapaciteit", _valid_capacity),
+)
+_METER_CHECKS: tuple[FieldCheck, ...] = (
+    ("Meter number", "meternummer", _valid_text),
+    ("Meter type", "type", _valid_text),
+    ("Register count", "aantalTelwerken", _valid_count),
+    ("Smart meter flag", "slimmeMeter", _valid_bool),
+)
+_ELECTRICITY_METER_CHECKS: tuple[FieldCheck, ...] = (
+    ("Phase count", "aantalFasen", _valid_phase_count),
+    ("GPRS flag", "gprs", _valid_bool),
+    ("Feed-in suitability", "geschiktVoorTerugleveren", _valid_bool),
+    ("Dual tariff suitability", "geschiktVoorDubbeltarief", _valid_bool),
+    ("Net metering flag", "salderingsregeling", _valid_bool),
+)
+
+
+def _field_status(
+    records: list[dict[str, object]],
+    key: str,
+    validator: Callable[[object], bool],
+    *,
+    required: bool = False,
+) -> str:
+    """Aggregate field validity without exposing values or masking incomplete data."""
+    missing = not records or any(key not in record for record in records)
+    null = any(key in record and record[key] is None for record in records)
+    invalid = any(
+        key in record and record[key] is not None and not validator(record[key])
+        for record in records
+    )
+    if required and (missing or null or invalid):
+        return "FAIL (required field missing, null or invalid)"
+    if invalid:
+        return "WARN (invalid optional field)"
+    if missing and null:
+        return "SKIP (missing and null)"
+    if missing:
+        return "SKIP (missing)"
+    if null:
+        return "SKIP (null)"
+    return "PASS"
+
+
+def _active_records(payload: list[dict[str, object]], kind: str) -> list[dict[str, object]]:
+    """Collect all explicitly active connections across validated addresses."""
+    return [
+        record
+        for account in payload
+        for record in account["aansluitingen"].get(kind, [])
+        if record.get("contract") is True
+    ]
+
+
+def _meter_records(connections: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Collect every meter, retaining an unavailable placeholder per connection."""
+    return [
+        meter
+        for connection in connections
+        for meter in (get_mapping_list(connection.get("meters")) or [{}])
+    ]
+
+
+def _schema_status(records: list[dict[str, object]], known_keys: set[str]) -> str:
+    """Report unrecognized schema fields without printing their names or values."""
+    if any(record.keys() - known_keys for record in records):
+        return "WARN (unrecognized fields)"
+    return "PASS" if records else "SKIP (missing)"
+
+
+def _service_results(
+    connections: list[dict[str, object]], *, electricity: bool
+) -> dict[str, str]:
+    """Validate all active connection and meter fields for one service."""
+    label = "Electricity" if electricity else "Gas"
+    if not connections:
+        return {f"{label} fields": "SKIP (no active contract)"}
+
+    service_checks = _ELECTRICITY_CHECKS if electricity else _GAS_CHECKS
+    connection_checks = _CONNECTION_CHECKS + service_checks
+    meter_checks = _METER_CHECKS + (_ELECTRICITY_METER_CHECKS if electricity else ())
+    meters = _meter_records(connections)
+    results = {
+        f"{label} EAN format": _field_status(connections, "ean", _valid_ean, required=True)
+    }
+    for name, key, validator in connection_checks:
+        results[f"{label} {name.lower()}"] = _field_status(connections, key, validator)
+    for name, key, validator in meter_checks:
+        results[f"{label} {name.lower()}"] = _field_status(meters, key, validator)
+
+    connection_keys = {key for _, key, _ in connection_checks} | {"ean"}
+    if electricity:
+        connection_keys.add("levertTerugVanaf")
+    results[f"{label} connection schema"] = _schema_status(connections, connection_keys)
+    results[f"{label} meter schema"] = _schema_status(
+        [meter for meter in meters if meter],
+        {key for _, key, _ in meter_checks},
+    )
+    return results
+
+
+def _field_results(payload: list[dict[str, object]]) -> dict[str, str]:
+    """Return sanitized results for both services from an already validated response."""
+    return {
+        "Account schema": _schema_status(payload, {"adres", "aansluitingen"}),
+        **_service_results(_active_records(payload, "elektra"), electricity=True),
+        **_service_results(_active_records(payload, "gas"), electricity=False),
+    }
+
+
+def _report_read(payload: object, expect_gas: bool, stage: str) -> bool:
+    """Print independent stage checks and reject required contract or field failures."""
+    print(f"--- {stage} ---")
+    error = _validate_account(payload, expect_gas)
+    if error is not None:
+        print(f"Live test failed during {stage}: {error}.")
+        return False
+
+    print("PASS: Electricity active contract")
+    print("PASS: Gas active contract" if expect_gas else "PASS: No active gas contract")
+    results = _field_results(payload)
+    for label, status in results.items():
+        print(f"{status}: {label}")
+    return not any(status.startswith("FAIL") for status in results.values())
+
+
 async def _run_live_test(
     username: str, password: str, expect_gas: bool
 ) -> int:
@@ -90,23 +290,19 @@ async def _run_live_test(
             coordinator._token_expiry = None
 
             stage = "authentication and initial account read"
-            error = _validate_account(await coordinator._async_update_data(), expect_gas)
-            if error is not None:
-                print(f"Live test failed during {stage}: {error}.")
+            if not _report_read(await coordinator._async_update_data(), expect_gas, stage):
                 return 1
 
             stage = "token renewal and second account read"
             coordinator._token_expiry = datetime.now(UTC)
-            error = _validate_account(await coordinator._async_update_data(), expect_gas)
-            if error is not None:
-                print(f"Live test failed during {stage}: {error}.")
+            if not _report_read(await coordinator._async_update_data(), expect_gas, stage):
                 return 1
     except Exception:
         # The CLI boundary must never emit raw API exceptions or tracebacks.
         print(f"Live test failed during {stage}.")
         return 1
 
-    print("Live test passed: authentication, account reads, contract expectations and token renewal.")
+    print("Live test passed: authentication, required field checks, contract expectations and token renewal.")
     return 0
 
 
