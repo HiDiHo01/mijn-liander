@@ -401,3 +401,38 @@ def test_activity_distinguishes_counts_statuses_and_unknown(
         return_value=native_value,
     ):
         assert sensor.is_inactive() is expected_inactive
+
+
+@pytest.mark.parametrize(
+    ("sensor_key", "expected"),
+    [
+        ("electricity_ean", "000000000000000001"),
+        ("gas_ean", "000000000000000002"),
+        ("meter_number", "TEST-ELECTRIC-001"),
+        ("gas_meter_number", "TEST-GAS-001"),
+        ("number_of_phases", "3"),
+        ("number_of_meters", 1),
+        ("gas_number_of_meters", 1),
+        ("gas_meter_type", "Gasmeter"),
+        ("gas_number_of_registers", 1),
+        ("connection_capacity", "3x25A"),
+        ("gas_connection_capacity", "G6"),
+    ],
+)
+def test_live_fixture_sensor_mapping(sensor_key: str, expected: str | int) -> None:
+    """Verify DSMR-relevant metadata against actual production sensor mappings."""
+    fixture_path = Path(__file__).parent / "fixtures" / "liander_account.json"
+    payload = json.loads(fixture_path.read_text(encoding="utf-8"))
+    assert _make_sensor(sensor_key, payload).native_value == expected
+
+
+@pytest.mark.parametrize(
+    ("meters", "expected"),
+    [([], 0), (None, None), ([{}, None], None), ([{}, {}], 2)],
+)
+def test_gas_meter_count_from_validated_collection(
+    meters: object, expected: int | None
+) -> None:
+    """Keep the production derived count consistent with live list validation."""
+    payload = [{"aansluitingen": {"gas": [{"contract": True, "meters": meters}]}}]
+    assert _make_sensor("gas_number_of_meters", payload).native_value == expected
