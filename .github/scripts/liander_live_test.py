@@ -11,7 +11,7 @@ import aiohttp
 from custom_components.mijn_liander.coordinator import LianderDataUpdateCoordinator
 from custom_components.mijn_liander.data import get_mapping_list
 from custom_components.mijn_liander.gas import has_active_gas_contract
-from custom_components.mijn_liander.sensor import _parse_numeric_value
+from custom_components.mijn_liander.sensor import _parse_numeric_value, _parse_timestamp
 
 
 def _validate_connections(payload: object) -> bool:
@@ -121,6 +121,11 @@ def _valid_bool(value: object) -> bool:
     return isinstance(value, bool)
 
 
+def _valid_timestamp(value: object) -> bool:
+    """Require the same timezone-aware timestamp accepted by the sensor."""
+    return _parse_timestamp(value) is not None
+
+
 def _valid_mapping_list(value: object) -> bool:
     """Use the production list validator, including explicitly empty lists."""
     return get_mapping_list(value) is not None
@@ -143,6 +148,7 @@ _CONNECTION_CHECKS: tuple[FieldCheck, ...] = (
 _ELECTRICITY_CHECKS: tuple[FieldCheck, ...] = (
     ("Maximum power", "maximaalVermogen", _valid_capacity),
     ("Feed-in flag", "levertTerug", _valid_bool),
+    ("Feed-in start timestamp", "levertTerugVanaf", _valid_timestamp),
     ("Smart meter request permission", "nieuweSlimmeMeterAanvragenToegestaan", _valid_bool),
     ("Generation installations", "opwekinstallaties", _valid_mapping_list),
     ("Storage installations", "opslaginstallaties", _valid_mapping_list),
@@ -194,12 +200,15 @@ def _field_status(
 
 def _active_records(payload: list[dict[str, object]], kind: str) -> list[dict[str, object]]:
     """Collect all explicitly active connections across validated addresses."""
-    return [
-        record
-        for account in payload
-        for record in account["aansluitingen"].get(kind, [])
-        if record.get("contract") is True
-    ]
+    active: list[dict[str, object]] = []
+    for account in payload:
+        services = account.get("aansluitingen")
+        if not isinstance(services, dict):
+            continue
+        records = get_mapping_list(services.get(kind))
+        if records is not None:
+            active.extend(record for record in records if record.get("contract") is True)
+    return active
 
 
 def _meter_records(connections: list[dict[str, object]]) -> list[dict[str, object]]:
@@ -239,22 +248,30 @@ def _service_results(
         results[f"{label} {name.lower()}"] = _field_status(meters, key, validator)
 
     connection_keys = {key for _, key, _ in connection_checks} | {"ean"}
-    if electricity:
-        connection_keys.add("levertTerugVanaf")
     results[f"{label} connection schema"] = _schema_status(connections, connection_keys)
-    results[f"{label} meter schema"] = _schema_status(
+    meter_schema = _schema_status(
         [meter for meter in meters if meter],
         {key for _, key, _ in meter_checks},
     )
+    if meter_schema == "PASS" and any(not meter for meter in meters):
+        meter_schema = "SKIP (incomplete meter data)"
+    results[f"{label} meter schema"] = meter_schema
     return results
 
 
-def _field_results(payload: list[dict[str, object]]) -> dict[str, str]:
+def _field_results(payload: object) -> dict[str, str]:
     """Return sanitized results for both services from an already validated response."""
+    accounts = get_mapping_list(payload) or []
+    services = [
+        account["aansluitingen"]
+        for account in accounts
+        if isinstance(account.get("aansluitingen"), dict)
+    ]
     return {
-        "Account schema": _schema_status(payload, {"adres", "aansluitingen"}),
-        **_service_results(_active_records(payload, "elektra"), electricity=True),
-        **_service_results(_active_records(payload, "gas"), electricity=False),
+        "Account schema": _schema_status(accounts, {"adres", "aansluitingen"}),
+        "Connection services schema": _schema_status(services, {"elektra", "gas"}),
+        **_service_results(_active_records(accounts, "elektra"), electricity=True),
+        **_service_results(_active_records(accounts, "gas"), electricity=False),
     }
 
 
@@ -266,6 +283,7 @@ def _report_read(payload: object, expect_gas: bool, stage: str) -> bool:
         print(f"Live test failed during {stage}: {error}.")
         return False
 
+    print("PASS: Connection response structure")
     print("PASS: Electricity active contract")
     print("PASS: Gas active contract" if expect_gas else "PASS: No active gas contract")
     results = _field_results(payload)
