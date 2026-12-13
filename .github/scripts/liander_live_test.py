@@ -30,33 +30,34 @@ def _validate_connections(payload: object) -> bool:
     )
 
 
+def _contract_flags(account: object, kind: str) -> list[bool | None]:
+    """Collect explicit boolean contract flags or unknown states for one address."""
+    if not isinstance(account, dict):
+        return [None]
+    connections = account.get("aansluitingen")
+    if not isinstance(connections, dict):
+        return [None]
+    records = connections.get(kind)
+    if not isinstance(records, list):
+        return [None]
+    return [
+        record["contract"]
+        if isinstance(record, dict) and isinstance(record.get("contract"), bool)
+        else None
+        for record in records
+    ]
+
+
 def _active_contract_state(payload: object, kind: str) -> bool | None:
     """Distinguish confirmed absence from unknown contract data."""
-    if not isinstance(payload, list):
+    if not isinstance(payload, list) or not payload:
         return None
-    unknown = False
-    for account in payload:
-        if not isinstance(account, dict):
-            unknown = True
-            continue
-        connections = account.get("aansluitingen")
-        if not isinstance(connections, dict):
-            unknown = True
-            continue
-        records = connections.get(kind)
-        if not isinstance(records, list):
-            unknown = True
-            continue
-        for record in records:
-            if not isinstance(record, dict):
-                unknown = True
-                continue
-            contract = record.get("contract")
-            if contract is True:
-                return True
-            if contract is not False:
-                unknown = True
-    return None if unknown else False
+    flags = [flag for account in payload for flag in _contract_flags(account, kind)]
+    if True in flags:
+        return True
+    if None in flags:
+        return None
+    return False
 
 
 def _validate_account(payload: object, expect_gas: bool) -> str | None:
