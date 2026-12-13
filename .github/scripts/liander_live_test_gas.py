@@ -64,8 +64,8 @@ async def _run_live_test(username: str, password: str) -> int:
 def main() -> int:
     """Require credentials and return only a sanitized test status."""
     logging.disable(logging.CRITICAL)
-    username = os.environ.pop("LIANDER_USERNAME", "")
-    password = os.environ.pop("LIANDER_PASSWORD", "")
+    username = os.environ.pop("LIANDER_USERNAME_A", "")
+    password = os.environ.pop("LIANDER_PASSWORD_A", "")
     if not username.strip() or not password:
         print("Live test failed: both Liander environment secrets are required.")
         return 1
