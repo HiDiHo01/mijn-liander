@@ -35,4 +35,4 @@ jobs:
           LIANDER_USERNAME: ${{ secrets.LIANDER_USERNAME_A }}
           LIANDER_PASSWORD: ${{ secrets.LIANDER_PASSWORD_A }}
           PYTHONPATH: .
-        run: python .github/scripts/liander_live_test.py
+        run: python .github/scripts/liander_live_test_gas.py
