@@ -171,6 +171,43 @@ _ELECTRICITY_METER_CHECKS: tuple[FieldCheck, ...] = (
 )
 
 
+_EXPECTED_TYPES: dict[Callable[[object], bool], str] = {
+    _valid_text: "nonempty string",
+    _valid_ean: "18-digit ASCII string",
+    _valid_number: "finite number or numeric string",
+    _valid_capacity: "nonnegative finite number or numeric string",
+    _valid_count: "nonnegative integer",
+    _valid_phase_count: "phase count 1–3 as integer or string",
+    _valid_bool: "boolean",
+    _valid_timestamp: "timezone-aware timestamp string",
+    _valid_mapping_list: "list of objects",
+}
+
+
+def _type_category(value: object) -> str:
+    """Return only a fixed JSON type category, never an upstream type name."""
+    for value_type, category in (
+        (bool, "boolean"),
+        (str, "string"),
+        (int, "integer"),
+        (float, "number"),
+        (list, "array"),
+        (dict, "object"),
+    ):
+        if isinstance(value, value_type):
+            return category
+    return "null" if value is None else "other"
+
+
+def _invalid_field_detail(
+    values: list[object], validator: Callable[[object], bool]
+) -> str:
+    """Describe an optional schema violation without revealing actual values."""
+    expected = _EXPECTED_TYPES.get(validator, "valid field")
+    observed = ", ".join(sorted({_type_category(value) for value in values}))
+    return f"expected {expected}; observed {observed}"
+
+
 def _field_status(
     records: list[dict[str, object]],
     key: str,
@@ -181,14 +218,15 @@ def _field_status(
     """Aggregate field validity without exposing values or masking incomplete data."""
     missing = not records or any(key not in record for record in records)
     null = any(key in record and record[key] is None for record in records)
-    invalid = any(
-        key in record and record[key] is not None and not validator(record[key])
+    invalid = [
+        record[key]
         for record in records
-    )
+        if key in record and record[key] is not None and not validator(record[key])
+    ]
     if required and (missing or null or invalid):
         return "FAIL (required field missing, null or invalid)"
     if invalid:
-        return "WARN (invalid optional field)"
+        return f"WARN (invalid optional field; {_invalid_field_detail(invalid, validator)})"
     if missing and null:
         return "SKIP (missing and null)"
     if missing:
@@ -211,13 +249,55 @@ def _active_records(payload: list[dict[str, object]], kind: str) -> list[dict[st
     return active
 
 
+def _meters_for_connection(connection: dict[str, object]) -> list[dict[str, object]]:
+    """Inspect valid siblings even when a meter list contains malformed records."""
+    raw_meters = connection.get("meters")
+    if not isinstance(raw_meters, list) or not raw_meters:
+        return [{}]
+    return [meter if isinstance(meter, dict) else {} for meter in raw_meters]
+
+
 def _meter_records(connections: list[dict[str, object]]) -> list[dict[str, object]]:
-    """Collect every meter, retaining an unavailable placeholder per connection."""
+    """Collect every meter, retaining placeholders for incomplete data."""
     return [
         meter
         for connection in connections
-        for meter in (get_mapping_list(connection.get("meters")) or [{}])
+        for meter in _meters_for_connection(connection)
     ]
+
+
+def _meter_count_status(connections: list[dict[str, object]]) -> str:
+    """Validate the sensor's derived meter count, without printing that count."""
+    status = _field_status(connections, "meters", _valid_mapping_list)
+    if status != "PASS":
+        return status
+    return "PASS" if all(
+        _valid_count(len(connection["meters"])) for connection in connections
+    ) else "WARN (invalid derived count)"
+
+
+def _dsmr_identity_status(
+    connections: list[dict[str, object]], meters: list[dict[str, object]]
+) -> str:
+    """Check whether identifiers are available for an unambiguous single candidate."""
+    if _field_status(connections, "ean", _valid_ean, required=True) != "PASS":
+        return "SKIP (invalid connection identity)"
+    if _field_status(meters, "meternummer", _valid_text) != "PASS":
+        return "SKIP (incomplete or invalid meter identity)"
+    if len(connections) != 1 or len(meters) != 1:
+        return "WARN (multiple candidates; explicit selection required)"
+    return "PASS"
+
+
+def _contract_coverage_status(payload: object, kind: str) -> str:
+    """Report unclassified siblings even when another active contract is confirmed."""
+    if not isinstance(payload, list):
+        return "SKIP (missing)"
+    flags = [flag for account in payload for flag in _contract_flags(account, kind)]
+    if None in flags:
+        return "WARN (incomplete contract classification)"
+    return "PASS"
+
 
 
 def _schema_status(records: list[dict[str, object]], known_keys: set[str]) -> str:
@@ -256,6 +336,10 @@ def _service_results(
     if meter_schema == "PASS" and any(not meter for meter in meters):
         meter_schema = "SKIP (incomplete meter data)"
     results[f"{label} meter schema"] = meter_schema
+    results[f"{label} meter count derivation"] = _meter_count_status(connections)
+    results[f"{label} DSMR identity candidate"] = _dsmr_identity_status(connections, meters)
+    if electricity:
+        results["Electricity DSMR main fuse mapping"] = "SKIP (not explicitly verified)"
     return results
 
 
@@ -270,6 +354,8 @@ def _field_results(payload: object) -> dict[str, str]:
     return {
         "Account schema": _schema_status(accounts, {"adres", "aansluitingen"}),
         "Connection services schema": _schema_status(services, {"elektra", "gas"}),
+        "Electricity contract coverage": _contract_coverage_status(accounts, "elektra"),
+        "Gas contract coverage": _contract_coverage_status(accounts, "gas"),
         **_service_results(_active_records(accounts, "elektra"), electricity=True),
         **_service_results(_active_records(accounts, "gas"), electricity=False),
     }
