@@ -40,9 +40,9 @@ from typing import Any
 
 import aiohttp
 import jwt
-from aiohttp.client_exceptions import ContentTypeError
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -89,61 +89,50 @@ class LianderDataUpdateCoordinator(DataUpdateCoordinator):
             config_entry=config_entry,
         )
 
+    @staticmethod
+    def _raise_for_status(response: aiohttp.ClientResponse) -> None:
+        """Distinguish rejected authentication from retryable HTTP failures."""
+        if response.status in (401, 403):
+            raise ConfigEntryAuthFailed("Mijn Liander authentication was rejected.")
+        response.raise_for_status()
+
     async def _async_renew_token(self) -> None:
-        """Renew the API token asynchronously.
-
-        This method requests a new JWT token from the Liander API using the
-        stored username and password. If the token is successfully renewed,
-        it will decode the token to extract its expiration time.
-
-        Raises:
-            UpdateFailed: If the token renewal fails or an error occurs.
-        """
-        _LOGGER.debug("Renewing token...")
-
+        """Renew the token without disclosing credentials or upstream errors."""
         login_data = {"username": self._username, "password": self._password}
         timeout = aiohttp.ClientTimeout(total=10)
-
         try:
             async with (
                 asyncio.timeout(10),
                 self._session.post(API_LOGIN_URL, json=login_data, timeout=timeout) as response,
             ):
-                response.raise_for_status()
-                if response.status == 401:
-                    _LOGGER.error("Token expired or unauthorized.")
-                    raise UpdateFailed("Unauthorized, token expired.")
-                login_response = await response.json()
+                self._raise_for_status(response)
+                login_response: object = await response.json()
+        except aiohttp.ClientError, TimeoutError, ValueError:
+            # Suppress the upstream exception chain: it can contain request data.
+            raise UpdateFailed("Unable to authenticate with Mijn Liander; retry later.") from None
 
-            self._token = login_response.get("jwt")
-            if not self._token:
-                raise UpdateFailed("JWT token not found in login response.")
+        token = login_response.get("jwt") if isinstance(login_response, dict) else None
+        if not isinstance(token, str) or not token.strip():
+            raise UpdateFailed("Mijn Liander returned an invalid login response.")
 
-            try:
-                decoded_token = jwt.decode(self._token, options={"verify_signature": False})
-                exp_timestamp = decoded_token.get("exp")
-                self._token_expiry = (
-                    datetime.fromtimestamp(exp_timestamp, UTC)
-                    if exp_timestamp
-                    else datetime.now(UTC) + timedelta(hours=1)
-                )
-            except jwt.DecodeError as e:
-                _LOGGER.exception("Failed to decode JWT token")
-                raise UpdateFailed(f"JWT decode error: {e}") from e
+        expiry = self._token_expiration(token)
+        self._token = token
+        self._token_expiry = expiry
+        _LOGGER.debug("Mijn Liander token renewed successfully")
 
-            _LOGGER.debug("Token refreshed successfully, new expiry at %s", self._token_expiry)
-
-        except (ContentTypeError, KeyError):
-            _LOGGER.exception("Invalid JSON response during token renewal")
-            raise UpdateFailed("Invalid JSON response during token renewal.")
-
-        except aiohttp.ClientError as e:
-            _LOGGER.exception("Error renewing token")
-            raise UpdateFailed(f"Error renewing token: {e}") from e
-
-        except Exception as e:
-            _LOGGER.exception("Unexpected error during token renewal")
-            raise UpdateFailed(f"Unexpected error renewing token: {e}") from e
+    @staticmethod
+    def _token_expiration(token: str) -> datetime:
+        """Read expiry metadata solely to schedule refresh, not to verify identity."""
+        try:
+            decoded_token = jwt.decode(token, options={"verify_signature": False})
+            exp_timestamp = decoded_token.get("exp")
+            if exp_timestamp is None:
+                return datetime.now(UTC) + timedelta(hours=1)
+            if isinstance(exp_timestamp, bool) or not isinstance(exp_timestamp, (int, float)):
+                raise ValueError("Invalid expiration type")
+            return datetime.fromtimestamp(exp_timestamp, UTC)
+        except jwt.PyJWTError, ValueError, OverflowError, OSError:
+            raise UpdateFailed("Mijn Liander returned an invalid token expiry.") from None
 
     async def get_valid_token(self) -> str:
         """Ensure that we have a valid token.
@@ -194,48 +183,27 @@ class LianderDataUpdateCoordinator(DataUpdateCoordinator):
         # Return True if the token is expired, with a 5-minute buffer
         return self._token_expiry - timedelta(minutes=5) <= now
 
-    async def _async_update_data(self) -> dict[str, Any]:
-        """Fetch data from the Liander API.
-
-        This method fetches data from the Liander API using the current
-        authentication token. If the token is valid and the request is
-        successful, it returns the fetched data.
-
-        Returns:
-            dict[str, Any]: The fetched data from the Liander API.
-
-        Raises:
-            UpdateFailed: If there is an error while fetching data.
-        """
+    async def _async_update_data(self) -> list[dict[str, object]]:
+        """Fetch account data, preserving authentication and retry semantics."""
         jwt_token = await self.get_valid_token()
         headers = {"Authorization": f"Bearer {jwt_token}"}
         timeout = aiohttp.ClientTimeout(total=10)
 
         try:
-            async with self._session.get(API_AANSLUITINGEN_URL, headers=headers, timeout=timeout) as response:
-                response.raise_for_status()
-                if response.status == 401:
-                    _LOGGER.error("Token expired or unauthorized.")
-                    raise UpdateFailed("Unauthorized, token expired.")
-                if response.status == 503:
-                    _LOGGER.error("Token expired or service unavailable.")
-                    raise UpdateFailed("Service unavailable, token expired.")
-                data = await response.json()
+            async with (
+                asyncio.timeout(10),
+                self._session.get(API_AANSLUITINGEN_URL, headers=headers, timeout=timeout) as response,
+            ):
+                self._raise_for_status(response)
+                data: object = await response.json()
+        except aiohttp.ClientError, TimeoutError, ValueError:
+            raise UpdateFailed("Unable to fetch Mijn Liander account data; retry later.") from None
 
-            _LOGGER.debug("Data fetched successfully from Liander API")
-            return data
+        if not isinstance(data, list) or not all(isinstance(account, dict) for account in data):
+            raise UpdateFailed("Mijn Liander returned an invalid account response.")
 
-        except ContentTypeError:
-            _LOGGER.error("Invalid JSON response received from Liander API.")
-            raise UpdateFailed("Invalid JSON response from Liander API.")
-
-        except aiohttp.ClientError as e:
-            _LOGGER.exception("Error fetching data from Liander API")
-            raise UpdateFailed(f"Error fetching data from Liander API: {e}") from e
-
-        except Exception as e:
-            _LOGGER.exception("Unexpected error fetching data")
-            raise UpdateFailed(f"Unexpected error fetching data: {e}") from e
+        _LOGGER.debug("Data fetched successfully from Liander API")
+        return data
 
 
 # Example usage:
