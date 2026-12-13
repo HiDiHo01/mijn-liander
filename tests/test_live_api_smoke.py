@@ -336,3 +336,60 @@ async def test_required_field_failure_on_either_read(
     output = capsys.readouterr().out
     assert "FAIL (required field missing, null or invalid): Gas EAN format" in output
     assert "private-invalid-ean" not in output
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "label", "status"),
+    [
+        ("meternummer", 123, "Gas meter number", "WARN"),
+        ("meternummer", "", "Gas meter number", "WARN"),
+        ("type", None, "Gas meter type", "SKIP"),
+        ("aantalTelwerken", 0, "Gas register count", "PASS"),
+        ("aantalTelwerken", True, "Gas register count", "WARN"),
+        ("aantalTelwerken", -1, "Gas register count", "WARN"),
+        ("slimmeMeter", False, "Gas smart meter flag", "PASS"),
+    ],
+)
+def test_gas_meter_field_statuses(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    field: str,
+    value: object,
+    label: str,
+    status: str,
+) -> None:
+    """Validate gas meter metadata and explicit false or zero values."""
+    synthetic_account[0]["aansluitingen"]["gas"][0]["meters"][0][field] = value
+    assert live_script["_field_results"](synthetic_account)[label].startswith(status)
+
+
+@pytest.mark.parametrize(
+    ("phases", "status"),
+    [(1, "PASS"), ("2", "PASS"), ("3", "PASS"), (0, "WARN"), (True, "WARN"), (None, "SKIP")],
+)
+def test_electricity_phase_count(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    phases: object,
+    status: str,
+) -> None:
+    """Avoid assuming that all electricity meters have three phases."""
+    synthetic_account[0]["aansluitingen"]["elektra"][0]["meters"][0]["aantalFasen"] = phases
+    assert live_script["_field_results"](synthetic_account)["Electricity phase count"].startswith(status)
+
+
+@pytest.mark.parametrize(
+    ("meters", "status"),
+    [(None, "SKIP"), ([], "PASS"), ([None], "WARN"), ({}, "WARN")],
+)
+def test_unavailable_meter_collections(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    meters: object,
+    status: str,
+) -> None:
+    """Never claim meter fields pass when a collection is empty or unavailable."""
+    synthetic_account[0]["aansluitingen"]["gas"][0]["meters"] = meters
+    results = live_script["_field_results"](synthetic_account)
+    assert results["Gas meter list structure"].startswith(status)
+    assert results["Gas meter number"].startswith("SKIP")
