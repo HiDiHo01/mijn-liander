@@ -34,5 +34,6 @@ jobs:
         env:
           LIANDER_USERNAME: ${{ secrets.LIANDER_USERNAME_A }}
           LIANDER_PASSWORD: ${{ secrets.LIANDER_PASSWORD_A }}
+          LIANDER_EXPECT_GAS: "true"
           PYTHONPATH: .
-        run: python .github/scripts/liander_live_test_gas.py
+        run: python .github/scripts/liander_live_test.py
