@@ -4,6 +4,7 @@ import asyncio
 from collections.abc import Generator
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import pytest
 from homeassistant.config_entries import SOURCE_REAUTH, SOURCE_USER
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
@@ -460,3 +461,32 @@ async def test_submitted_credentials_are_not_logged(
         "private-test-token",
     ):
         assert sensitive_value not in caplog.text
+
+
+async def test_login_network_error_does_not_log_upstream_message(
+    login_response: MagicMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Return a translated error without logging sensitive upstream exception text."""
+    private_message = "synthetic-private-upstream-message"
+    login_response.json.side_effect = aiohttp.ClientConnectionError(private_message)
+    with caplog.at_level("DEBUG", logger="custom_components.mijn_liander.config_flow"):
+        result = await _validate_input("synthetic@example.invalid", "synthetic-password")
+    assert result == {"status": "error", "error": "cannot_connect"}
+    assert private_message not in caplog.text
+
+
+async def test_unexpected_config_flow_error_is_sanitized(
+    hass: HomeAssistant, authentication: AsyncMock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Retain a translated error without a raw exception traceback."""
+    private_message = "synthetic-private-upstream-message"
+    authentication.side_effect = RuntimeError(private_message)
+    with caplog.at_level("DEBUG", logger="custom_components.mijn_liander.config_flow"):
+        result = await hass.config_entries.flow.async_init(
+            DOMAIN,
+            context={"source": SOURCE_USER},
+            data=_credentials("synthetic@example.invalid"),
+        )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "unknown"}
+    assert private_message not in caplog.text
