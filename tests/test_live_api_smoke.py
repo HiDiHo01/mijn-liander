@@ -466,3 +466,91 @@ def test_active_contract_does_not_hide_unclassified_siblings(
     assert results["Gas contract coverage"] == "WARN (incomplete contract classification)"
     assert results["Gas EAN format"] == "PASS"
     assert results["Gas DSMR identity candidate"] == "SKIP (incomplete contract classification)"
+
+
+@pytest.mark.parametrize(
+    ("connection_fields", "expected"),
+    [
+        ({"levertTerug": False}, "SKIP (feed-in disabled)"),
+        ({"levertTerug": False, "levertTerugVanaf": ""}, "SKIP (feed-in disabled)"),
+        ({"levertTerug": False, "levertTerugVanaf": None}, "SKIP (feed-in disabled)"),
+        ({"levertTerug": False, "levertTerugVanaf": "invalid"}, "SKIP (feed-in disabled)"),
+        ({"levertTerug": True, "levertTerugVanaf": "2024-01-02T00:00:00Z"}, "PASS"),
+        ({"levertTerug": True, "levertTerugVanaf": ""}, "WARN"),
+        ({"levertTerug": True, "levertTerugVanaf": "2024-01-02"}, "WARN"),
+        ({"levertTerug": True, "levertTerugVanaf": "2024-01-02T00:00:00"}, "WARN"),
+        ({"levertTerug": True, "levertTerugVanaf": None}, "SKIP (null)"),
+        ({"levertTerug": True}, "SKIP (missing)"),
+        ({"levertTerug": None}, "SKIP (feed-in status unknown)"),
+        ({"levertTerug": "false"}, "SKIP (feed-in status unknown)"),
+        ({}, "SKIP (feed-in status unknown)"),
+    ],
+)
+def test_feed_in_timestamp_applicability(
+    live_script: dict[str, object],
+    connection_fields: dict[str, object],
+    expected: str,
+) -> None:
+    """Check optional feed-in dates only when feed-in is explicitly enabled."""
+    payload = [{"aansluitingen": {"elektra": [
+        {"contract": True, "ean": "000000000000000001", **connection_fields}
+    ], "gas": []}}]
+    results = live_script["_field_results"](payload)
+    status = results["Electricity feed-in start timestamp"]
+    assert status.startswith(expected)
+    assert results["Electricity connection schema"] == "PASS"
+
+
+@pytest.mark.parametrize(
+    ("second_fields", "expected"),
+    [
+        ({"levertTerug": False, "levertTerugVanaf": ""}, "PASS"),
+        ({"levertTerug": True}, "SKIP (missing)"),
+        ({"levertTerug": True, "levertTerugVanaf": ""}, "WARN"),
+        ({"levertTerug": None}, "SKIP (incomplete feed-in status)"),
+        ({}, "SKIP (incomplete feed-in status)"),
+    ],
+)
+def test_feed_in_timestamp_across_connections(
+    live_script: dict[str, object],
+    second_fields: dict[str, object],
+    expected: str,
+) -> None:
+    """Do not let disabled or unclassified siblings distort applicable validation."""
+    records = [
+        {"levertTerug": True, "levertTerugVanaf": "2024-01-02T00:00:00Z"},
+        second_fields,
+    ]
+    assert live_script["_feed_in_timestamp_status"](records).startswith(expected)
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_feed_in_timestamp_on_both_reads(
+    live_script: dict[str, object],
+    synthetic_account: list[dict[str, object]],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    enabled: bool,
+) -> None:
+    """Apply the same applicability rule before and after token renewal."""
+    electricity = synthetic_account[0]["aansluitingen"]["elektra"][0]
+    electricity["levertTerug"] = enabled
+    electricity["levertTerugVanaf"] = "2024-01-02T00:00:00Z" if enabled else ""
+    synthetic_account[0]["aansluitingen"]["gas"] = []
+
+    class FakeCoordinator:
+        """Return synthetic data for both API reads."""
+
+        _async_update_data = AsyncMock(side_effect=[synthetic_account, synthetic_account])
+
+    monkeypatch.setitem(
+        live_script["_run_live_test"].__globals__,
+        "LianderDataUpdateCoordinator",
+        FakeCoordinator,
+    )
+    assert await live_script["_run_live_test"]("synthetic-user", "synthetic-password", False) == 0
+    assert FakeCoordinator._async_update_data.await_count == 2
+    output = capsys.readouterr().out
+    status = "PASS" if enabled else "SKIP (feed-in disabled)"
+    assert output.count(f"{status}: Electricity feed-in start timestamp") == 2
+    assert "2024-01-02T00:00:00Z" not in output
