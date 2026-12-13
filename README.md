@@ -90,7 +90,7 @@ python -m pytest -q
 ```
 
 The shared installer keeps binary-only installation as the default and explicitly allows hash-verified source distributions for PyRIC. The dependency-update workflows run the same installer after compiling the lock file, so an unexpected source-only dependency fails validation before a pull request is created.
-To run the lint check, install Ruff 0.16.10 with `python -m pip install ruff==0.16.10` and run `ruff check --config ruff.toml custom_components/mijn_liander tests`.
+To run the lint check, install Ruff 0.16.10 with `python -m pip install ruff==0.16.10` and run `ruff check --config ruff.toml custom_components/mijn_liander tests .github/scripts/liander_live_test.py`.
 To update the dependency lock, edit `requirements_test.in` and use the same
 compiler versions as both dependency-update workflows (Python 3.14, pip 25.3
 and pip-tools 7.6.2):
@@ -105,17 +105,29 @@ To check reproducibility of an unchanged lock, run the same compile command
 without `--upgrade` and verify `git diff --exit-code -- requirements_test.txt`.
 Use `--upgrade` only when intentionally refreshing the resolved dependencies.
 
-## Optional live API smoke test
+## Optional live API smoke tests
 
-Maintainers can run **Liander live API test** from GitHub Actions after the
-workflow is available on `main`. Configure the `liander-live-test` environment
-with a deployment branch rule matching only `main`, required approval where
-available, and environment secrets `LIANDER_USERNAME` and `LIANDER_PASSWORD`.
-Never put credentials in the repository or workflow inputs.
+Configure the protected `liander-live-test` environment with a deployment branch
+rule matching only `main` and required approval where available. Configure these
+environment secrets (never put credentials in the repository or workflow inputs):
 
-Dispatch the workflow on `main` only. It uses the actual integration coordinator
-to authenticate, read the connections endpoint, force token renewal and read
-again. It reports only sanitized test outcomes; no account payloads, identifiers,
-tokens or artifacts are published. Gas is optional. This test is intentionally
-separate from ordinary offline CI and does not verify the full Home Assistant
-setup or all entity states.
+| Workflow | Environment secrets | Expected active contracts |
+| --- | --- | --- |
+| Liander live API test | `LIANDER_USERNAME`, `LIANDER_PASSWORD` | Electricity only |
+| Liander live API test gas | `LIANDER_USERNAME_A`, `LIANDER_PASSWORD_A` | Electricity and gas |
+
+Dispatch each workflow independently on `main` only. Both map their secret pair
+to the same runtime credential variables and use the shared
+`.github/scripts/liander_live_test.py` script. The workflows explicitly set
+`LIANDER_EXPECT_GAS` to `"false"` or `"true"`, respectively.
+
+The actual integration coordinator authenticates, reads the connections endpoint,
+forces token renewal and reads again. Both responses must confirm an active
+electricity contract and match the configured gas-contract expectation. Missing
+or malformed contract data that prevents a reliable determination fails safely.
+An explicitly empty gas list or exclusively inactive gas contracts can confirm
+absence; an omitted gas list cannot.
+
+Only sanitized outcomes are reported; account payloads, identifiers, tokens and
+artifacts are not published. Regular CI remains offline and credential-free.
+These smoke tests do not verify the full Home Assistant setup or every entity.
