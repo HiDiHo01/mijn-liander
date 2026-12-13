@@ -1,6 +1,7 @@
 """Exercise retry, reauthentication and privacy at the real coordinator boundary."""
 
 import json
+import traceback
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -97,6 +98,7 @@ async def test_http_failure_classification(
         response.raise_for_status.assert_called_once()
         assert caught.value.__suppress_context__
     assert PRIVATE_ERROR not in str(caught.value)
+    assert PRIVATE_ERROR not in "".join(traceback.format_exception(caught.value))
     assert PRIVATE_ERROR not in caplog.text
 
 
@@ -193,3 +195,65 @@ async def test_invalid_login_payload_preserves_token_state(
         await coordinator._async_renew_token()
     assert coordinator._token is None
     assert coordinator._token_expiry is None
+
+
+@pytest.mark.parametrize("expiration", [True, "invalid", 10**30])
+async def test_invalid_token_expiry_is_sanitized(
+    hass: HomeAssistant, entry: MockConfigEntry, session: MagicMock, expiration: object
+) -> None:
+    """Reject malformed expiry metadata without replacing the existing token."""
+    token = jwt.encode(
+        {"exp": expiration},
+        "synthetic-test-signing-key-32-characters",
+        algorithm="HS256",
+    )
+    session.post.return_value.__aenter__.return_value.json.return_value = {"jwt": token}
+    with patch(
+        "custom_components.mijn_liander.coordinator.async_get_clientsession",
+        return_value=session,
+    ):
+        coordinator = LianderDataUpdateCoordinator(hass, entry)
+    coordinator._token = "synthetic-existing-token"
+    expiry = datetime.now(UTC)
+    coordinator._token_expiry = expiry
+    with pytest.raises(UpdateFailed) as caught:
+        await coordinator._async_renew_token()
+    assert token not in str(caught.value)
+    assert coordinator._token == "synthetic-existing-token"
+    assert coordinator._token_expiry is expiry
+
+
+@pytest.mark.parametrize("payload", [None, {}, "invalid"])
+async def test_invalid_account_response(
+    hass: HomeAssistant, entry: MockConfigEntry, session: MagicMock, payload: object
+) -> None:
+    """Reject invalid top-level responses instead of treating them as empty accounts."""
+    session.get.return_value.__aenter__.return_value.json.return_value = payload
+    with patch(
+        "custom_components.mijn_liander.coordinator.async_get_clientsession",
+        return_value=session,
+    ):
+        coordinator = LianderDataUpdateCoordinator(hass, entry)
+    with pytest.raises(UpdateFailed, match="invalid account response"):
+        await coordinator._async_update_data()
+
+
+async def test_loaded_entry_starts_reauth_on_refresh(
+    hass: HomeAssistant, entry: MockConfigEntry, session: MagicMock
+) -> None:
+    """Trigger the real reauth flow when credentials fail after successful setup."""
+    with patch(
+        "custom_components.mijn_liander.coordinator.async_get_clientsession",
+        return_value=session,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        coordinator = hass.data[DOMAIN][entry.entry_id]
+        _reject(session, "data", 401)
+        await coordinator.async_refresh()
+        await hass.async_block_till_done()
+        assert not coordinator.last_update_success
+        flows = list(entry.async_get_active_flows(hass, {SOURCE_REAUTH}))
+        assert len(flows) == 1
+        assert flows[0]["step_id"] == "reauth_confirm"
+        assert await hass.config_entries.async_unload(entry.entry_id)
