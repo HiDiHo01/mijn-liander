@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-from typing import Any
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
@@ -98,35 +97,3 @@ class LianderDataUpdateCoordinator(DataUpdateCoordinator[list[object]]):
 
 
 # Example usage:
-example_data: list[dict[str, Any]] = [
-    {
-        "adres": {
-            "postcode": "1000 AAB",
-            "straat": "Mijnstraat",
-            "huisnummer": "1",
-            "toevoeging": "",
-            "plaats": "AMSTERDAM"
-        },
-        "aansluitingen": {
-            "elektra": [
-                {
-                    "type": "ElektraAansluiting",
-                    "ean": "123456789012345678",
-                    "aansluitwaarde": "3x25A",
-                    "status": "In bedrijf",
-                    "netwerkkosten": "400.92",
-                    "meters": [
-                        {
-                            "type": "Elektrameter",
-                            "meternummer": "E0000000000000000",
-                            "aantalTelwerken": 4,
-                            "aantalFasen": "3"
-                        }
-                    ],
-                    "maximaalVermogen": "17"
-                }
-            ],
-            "gas": []
-        }
-    }
-]
