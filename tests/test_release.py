@@ -18,6 +18,26 @@ def test_invalid_calendar_version(value: str) -> None:
         release["parse_version"](value)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        "\u0662\u0660\u0662\u0666.12.15",
+        "2026.\uff11\uff12.15",
+        "2026.12.\u0967\u096b",
+    ],
+)
+def test_non_ascii_calendar_version(value: str) -> None:
+    """Reject Unicode decimal digits in every CalVer component."""
+    with pytest.raises(ValueError, match="Expected YYYY.MM.DD"):
+        release["parse_version"](value)
+
+
+@pytest.mark.parametrize("value", ["2026.12.15", "2026.1.5"])
+def test_ascii_calendar_version(value: str) -> None:
+    """Accept ASCII dates, including legacy unpadded components."""
+    assert release["parse_version"](value) == date(*map(int, value.split(".")))
+
+
 def test_select_version() -> None:
     """Use UTC date and compare legacy versions numerically."""
     assert release["choose_version"]("", "2026.12.9", ["v2026.12.10"], date(2026, 12, 11)) == "2026.12.11"
