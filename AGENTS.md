@@ -103,3 +103,18 @@ Use the checks defined by the current repository workflows and README. At minimu
 - Inspect the final diff for accidental changes, missing tests, secrets, and stale documentation.
 
 If a check cannot be run, state why and distinguish unverified checks from passing checks. Never fabricate test results.
+
+## Controlled release procedure
+
+- Use the documented Prepare release and Publish release workflows for stable
+  releases. Synchronize manifest version, const.VERSION and the new CalVer tag.
+- Require explicit PR merge and protected environment publication approval,
+  exact-commit CI, an actual current-head CodeRabbit review, no unresolved
+  review threads and latest stable Home Assistant lock validation.
+- Never rewrite published tags or publish after failed/pending tag CI. A failed
+  tag attempt is recorded and investigated; use a new version for a correction.
+- Keep credentials restricted to main-only release environments. Do not
+  bypass the release gates or use release credentials in ordinary PR CI.
+- Record verified release evidence in the tracking issue; close only after
+  every acceptance criterion is verified, including manual installation when
+  applicable. Do not close tracking overviews automatically.

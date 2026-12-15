@@ -1,0 +1,68 @@
+name: Publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Reviewed YYYY.MM.DD version"
+        type: string
+        required: true
+      pr:
+        description: "Merged release preparation PR number"
+        type: number
+        required: true
+      issue:
+        description: "Open tracking issue number"
+        type: number
+        required: true
+      close_issue:
+        description: "Close only if all checklist items and manual criteria are complete"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-automation
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Create repository-scoped GitHub App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: read
+          permission-issues: write
+          permission-actions: read
+          permission-checks: read
+          permission-environments: read
+      - name: Validate, tag, verify and publish
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ inputs.version }}
+          PR: ${{ inputs.pr }}
+          ISSUE: ${{ inputs.issue }}
+          CLOSE_ISSUE: ${{ inputs.close_issue }}
+        run: |
+          args=(publish --version "$VERSION" --pr "$PR" --issue "$ISSUE")
+          if [[ "$CLOSE_ISSUE" == "true" ]]; then
+            args+=(--close-issue)
+          fi
+          python .github/scripts/release.py "${args[@]}"

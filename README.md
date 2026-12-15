@@ -135,7 +135,7 @@ python -m pytest -q
 ```
 
 The shared installer keeps binary-only installation as the default and explicitly allows hash-verified source distributions for PyRIC. The dependency-update workflows run the same installer after compiling the lock file, so an unexpected source-only dependency fails validation before a pull request is created.
-To run the lint check, install Ruff 0.16.10 with `python -m pip install ruff==0.16.10` and run `ruff check --config ruff.toml custom_components/mijn_liander tests .github/scripts/liander_live_test.py`.
+To run the lint check, install Ruff 0.16.10 with `python -m pip install ruff==0.16.10` and run `ruff check --config ruff.toml custom_components/mijn_liander tests .github/scripts/liander_live_test.py .github/scripts/release.py`.
 To update the dependency lock, edit `requirements_test.in` and use the same
 compiler versions as both dependency-update workflows (Python 3.14, pip 25.3
 and pip-tools 7.6.2):
@@ -149,6 +149,60 @@ bash .github/scripts/install-test-dependencies.sh
 To check reproducibility of an unchanged lock, run the same compile command
 without `--upgrade` and verify `git diff --exit-code -- requirements_test.txt`.
 Use `--upgrade` only when intentionally refreshing the resolved dependencies.
+
+
+## Controlled releases
+
+Use the **Prepare release** and **Publish release** workflows instead of creating
+a release directly in the GitHub UI. Both run only from current `main` and share
+a concurrency group. They never merge a PR, force-update or delete a tag.
+
+One-time repository configuration (maintainer action):
+
+1. Create a dedicated GitHub App installed only on this repository. Grant
+   Contents and Pull requests read/write, Issues read/write, Actions, Checks,
+   and Environments read. Each workflow requests a narrower installation token.
+2. Create environments `release-prepare` and `release`, with custom deployment
+   branch policy allowing exactly the branch `main` (no tag policy).
+   For `release`, configure required reviewers, disable administrator bypass,
+   and prevent self-review if a separate reviewer is available.
+3. In both environments configure variable `RELEASE_APP_CLIENT_ID` and secret
+   `RELEASE_APP_PRIVATE_KEY`. Never use repository-wide secrets for this key.
+   Protect `main` with required PR reviews and CI. Configure tag rules to
+   prevent updates/deletions and unauthorized creation where available.
+4. Verify the setup with a real, authorized release before reuse elsewhere.
+
+Dispatch Prepare release with an open tracking issue. Leave version blank to
+use the UTC calendar date, or provide an unused, strictly newer `YYYY.MM.DD`.
+It creates a version-only PR on `release/<version>` and requests CodeRabbit
+review. Review and merge it explicitly after CI succeeds. Do not merge unrelated
+changes between this PR and publication: its merge commit must remain main.
+
+Dispatch Publish release on main with the exact version, merged PR number,
+and matching issue. Approve the protected release job. It checks matching
+metadata, the latest stable Home Assistant lock, exact main CI and Validate,
+actual CodeRabbit review on the release PR head, and unresolved review threads.
+The GitHub App creates the new tag atomically, waits for successful tag CI,
+rechecks the gates, then creates the stable release with generated notes.
+No release is published if the tag checks fail. A tag may remain if CI or a
+later gate fails; investigate and use a new version, never overwrite the tag.
+CI also checks metadata equality on every run and equality with any v-prefixed
+tag. A direct manual GitHub release is not prevented by CI alone; restrict
+release/tag creation with repository rules and follow this procedure.
+
+The workflow records verified release and CI links on the tracking issue.
+Select the optional close-issue input only after independently confirming all
+manual acceptance criteria; the workflow additionally requires at least one
+checked task and no unchecked tasks. Otherwise the issue remains open.
+Marketplace installation and live account validation are separate, and are
+not inferred from successful release CI. Do not close a tracking overview.
+
+Offline release regression tests:
+```shell
+python -m pytest -q tests/test_release.py
+python .github/scripts/release.py check
+ruff check --config ruff.toml .github/scripts/release.py tests/test_release.py
+```
 
 ## Optional live API smoke tests
 
