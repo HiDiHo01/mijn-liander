@@ -155,7 +155,7 @@ def latest_home_assistant() -> str:
 
 def latest_success(runs: list[dict], sha: str, event: str) -> dict:
     """Require the latest matching workflow run to have succeeded."""
-    matching = [run for run in runs if run["head_sha"] == sha and run["event"] == event]
+    matching = [run for run in runs if run["head_sha"] == sha and run["event"] == event and run["head_branch"] == "main"]
     require(bool(matching), f"No {event} workflow run found for candidate.")
     newest = max(matching, key=lambda run: (run["id"], run.get("run_attempt", 1)))
     require(newest["status"] == "completed" and newest["conclusion"] == "success", "Latest workflow run is not successful.")
@@ -164,7 +164,7 @@ def latest_success(runs: list[dict], sha: str, event: str) -> dict:
 
 def workflow_runs(workflow: str, sha: str, event: str) -> list[dict]:
     """Retrieve workflow runs for exactly one commit and event."""
-    return pages(f"repos/{repo()}/actions/workflows/{workflow}/runs?head_sha={sha}&event={event}&per_page=100", "workflow_runs")
+    return pages(f"repos/{repo()}/actions/workflows/{workflow}/runs?head_sha={sha}&event={event}&branch=main&per_page=100", "workflow_runs")
 
 
 def verify_main_ci(sha: str) -> None:
@@ -175,15 +175,18 @@ def verify_main_ci(sha: str) -> None:
 
 def verify_review_checks(checks: list[dict], reviews: list[dict], sha: str) -> None:
     """Require an actual current-head CodeRabbit review, not a skipped check."""
-    bot_checks = [check for check in checks if check["app"]["slug"] == "coderabbitai"]
+    bot_checks = [check for check in checks if check["app"]["slug"] == "coderabbitai" and check["head_sha"] == sha]
     require(bool(bot_checks), "No CodeRabbit check for the release PR.")
     latest = max(bot_checks, key=lambda check: check["id"])
     require(latest["status"] == "completed" and latest["conclusion"] in {"success", "neutral"}, "CodeRabbit review has not completed successfully.")
-    require(
-        any(review["user"]["login"] == "coderabbitai[bot]" and review["commit_id"] == sha
-            and review["state"] in {"COMMENTED", "APPROVED"} for review in reviews),
-        "No submitted CodeRabbit review for the exact PR head.",
-    )
+    # CodeRabbit can report success without posting a formal review when clean.
+    # A neutral result, however, requires corroborating current-head review evidence.
+    if latest["conclusion"] == "neutral":
+        require(
+            any(review["user"]["login"] == "coderabbitai[bot]" and review["commit_id"] == sha
+                and review["state"] in {"COMMENTED", "APPROVED"} for review in reviews),
+            "No submitted CodeRabbit review for the exact PR head.",
+        )
 
 
 def verify_threads(number: int) -> None:
@@ -243,6 +246,23 @@ def verify_environment() -> None:
     require(len(branches) == 1 and branches[0]["name"] == "main" and branches[0]["type"] == "branch", "Release environment must allow only main.")
 
 
+def request_review(url: str, sha: str) -> None:
+    """Request CodeRabbit only when no current review is running or complete."""
+    endpoint = f"repos/{repo()}/commits/{sha}/check-runs?per_page=100&filter=all"
+    for _ in range(6):
+        checks = [check for check in pages(endpoint, "check_runs")
+                  if check["app"]["slug"] == "coderabbitai"]
+        if checks:
+            latest = max(checks, key=lambda check: check["id"])
+            if latest["status"] != "completed" or latest["conclusion"] in {"success", "neutral"}:
+                print("CodeRabbit review already running or completed.")
+                return
+            if latest["conclusion"] == "skipped":
+                break
+        time.sleep(5)
+    command("gh", "pr", "comment", url, "--body", "@coderabbitai review")
+
+
 def prepare(requested: str, issue: int) -> None:
     """Create one version PR without merging or overwriting another branch."""
     main_sha()
@@ -265,8 +285,7 @@ def prepare(requested: str, issue: int) -> None:
                   "--title", f"Prepare release {version}",
                   "--body", f"Synchronize manifest and VERSION for v{version}.\n\nRefs #{issue}\n\nRequires CI and CodeRabbit review before merge.")
     print(url)
-    # Repository may skip automatic CodeRabbit reviews; request a fresh one.
-    command("gh", "pr", "comment", url, "--body", "@coderabbitai review")
+    request_review(url, command("git", "rev-parse", "HEAD"))
 
 
 def wait_for_tag_ci(sha: str, tag: str) -> str:
