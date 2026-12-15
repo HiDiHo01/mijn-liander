@@ -38,7 +38,7 @@ jobs:
       - name: Lint Python
         uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89
         with:
-          src: ./custom_components/mijn_liander ./tests ./.github/scripts/liander_live_test.py
+          src: ./custom_components/mijn_liander ./tests ./.github/scripts/liander_live_test.py ./.github/scripts/release.py
           args: check --config ruff.toml
           version: "0.16.10"
 
@@ -54,6 +54,13 @@ jobs:
         with:
           python-version: "3.14"
   
+      - name: Verify integration version consistency
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            python .github/scripts/release.py check --version "${GITHUB_REF_NAME#v}"
+          else
+            python .github/scripts/release.py check
+          fi
       - name: Install test dependencies
         run: bash .github/scripts/install-test-dependencies.sh
   
