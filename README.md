@@ -1,5 +1,7 @@
 # Mijn Liander
 
+**English** | [Nederlands](README.nl.md)
+
 Home Assistant integration for Mijn Liander.
 
 ## Requirements
